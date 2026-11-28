@@ -102,6 +102,9 @@
   <data name="Screen_ScheduledUpdates" xml:space="preserve">
     <value>Scheduled Updates</value>
   </data>
+  <data name="Screen_Vrr" xml:space="preserve">
+    <value>VRR vs VSync</value>
+  </data>
   <data name="Screen_Scrolling" xml:space="preserve">
     <value>Scroll Container</value>
   </data>
