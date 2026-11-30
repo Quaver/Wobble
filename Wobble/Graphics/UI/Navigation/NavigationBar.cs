@@ -196,9 +196,6 @@ namespace Wobble.Graphics.UI.Navigation
         // Gradients are sampled in normalized coordinates, so a capped texture can be stretched to
         // the render rectangle without changing its geometry. Bucketing also avoids regeneration for
         // every individual pixel while a window is being resized.
-        private const int GradientTextureMaximumDimension = 512;
-        private const int GradientTextureSizeBucket = 8;
-
         private readonly Dictionary<NavigationBarRegion, List<Drawable>> _regions =
             new Dictionary<NavigationBarRegion, List<Drawable>>
             {
@@ -330,7 +327,9 @@ namespace Wobble.Graphics.UI.Navigation
                         Tint = Color.White;
                         break;
                     case NavigationBarBackgroundType.Gradient:
-                        if (!TryCreateGradientTexture(Background.Gradient, out var texture))
+                        var texture = GradientTexture.Create(Background.Gradient,
+                            RenderRectangle.Width, RenderRectangle.Height);
+                        if (texture == null)
                         {
                             ApplyTransparentBackground();
                             break;
@@ -632,121 +631,16 @@ namespace Wobble.Graphics.UI.Navigation
                 SpriteEffect, 0f);
         }
 
-        private bool TryCreateGradientTexture(NavigationBarGradientOptions options, out Texture2D texture)
-        {
-            texture = null;
-
-            if (!IsValidGradient(options))
-                return false;
-
-            var width = GetGradientTextureWidth();
-            var height = GetGradientTextureHeight();
-            var pixels = new Color[width * height];
-            var angle = MathHelper.ToRadians(options.AngleDegrees);
-            var direction = new Vector2((float) Math.Cos(angle), (float) Math.Sin(angle));
-            var projectionMinimum = Math.Min(0, direction.X) + Math.Min(0, direction.Y);
-            var projectionMaximum = Math.Max(0, direction.X) + Math.Max(0, direction.Y);
-            var projectionRange = projectionMaximum - projectionMinimum;
-            var farthestCornerDistance = GetFarthestCornerDistance(options.RadialOrigin);
-
-            for (var y = 0; y < height; y++)
-            {
-                var v = height == 1 ? 0.5f : y / (float) (height - 1);
-
-                for (var x = 0; x < width; x++)
-                {
-                    var u = width == 1 ? 0.5f : x / (float) (width - 1);
-                    float amount;
-
-                    if (options.Type == NavigationBarGradientType.Linear)
-                    {
-                        amount = (Vector2.Dot(new Vector2(u, v), direction) - projectionMinimum) /
-                                 projectionRange;
-                    }
-                    else
-                    {
-                        amount = Vector2.Distance(new Vector2(u, v), options.RadialOrigin) /
-                                 (farthestCornerDistance * options.RadialRadius);
-                    }
-
-                    pixels[y * width + x] = SampleGradient(options.Stops, amount);
-                }
-            }
-
-            texture = new Texture2D(GameBase.Game.GraphicsDevice, width, height, false, SurfaceFormat.Color);
-            texture.SetData(pixels);
-            return true;
-        }
-
-        private static bool IsValidGradient(NavigationBarGradientOptions options)
-        {
-            if (options == null || options.Stops == null || options.Stops.Count < 2 ||
-                !Enum.IsDefined(typeof(NavigationBarGradientType), options.Type) ||
-                !IsFinite(options.AngleDegrees) || !IsFinite(options.RadialOrigin.X) ||
-                !IsFinite(options.RadialOrigin.Y) || !IsFinite(options.RadialRadius) ||
-                options.RadialOrigin.X < 0 || options.RadialOrigin.X > 1 ||
-                options.RadialOrigin.Y < 0 || options.RadialOrigin.Y > 1 || options.RadialRadius <= 0)
-                return false;
-
-            var previousPosition = float.NegativeInfinity;
-
-            foreach (var stop in options.Stops)
-            {
-                if (stop == null || !IsFinite(stop.Position) || stop.Position < 0 || stop.Position > 1 ||
-                    stop.Position <= previousPosition)
-                    return false;
-
-                previousPosition = stop.Position;
-            }
-
-            return true;
-        }
-
-        private static Color SampleGradient(IReadOnlyList<NavigationBarGradientStop> stops, float amount)
-        {
-            if (amount <= stops[0].Position)
-                return stops[0].Color;
-
-            for (var i = 1; i < stops.Count; i++)
-            {
-                if (amount > stops[i].Position)
-                    continue;
-
-                var previous = stops[i - 1];
-                var current = stops[i];
-                var interpolation = (amount - previous.Position) / (current.Position - previous.Position);
-                return Color.Lerp(previous.Color, current.Color, interpolation);
-            }
-
-            return stops[stops.Count - 1].Color;
-        }
-
-        private static float GetFarthestCornerDistance(Vector2 origin)
-        {
-            var farthestX = Math.Max(origin.X, 1 - origin.X);
-            var farthestY = Math.Max(origin.Y, 1 - origin.Y);
-            return (float) Math.Sqrt(farthestX * farthestX + farthestY * farthestY);
-        }
-
         private bool GradientTextureMatchesRenderSize() => _generatedGradientTexture != null &&
                                                            !_generatedGradientTexture.IsDisposed &&
                                                            _generatedGradientTexture.Width == GetGradientTextureWidth() &&
                                                            _generatedGradientTexture.Height == GetGradientTextureHeight();
 
-        private int GetGradientTextureWidth() => GetGradientTextureDimension(RenderRectangle.Width);
+        private int GetGradientTextureWidth() =>
+            GradientTexture.GetTextureDimension(RenderRectangle.Width);
 
-        private int GetGradientTextureHeight() => GetGradientTextureDimension(RenderRectangle.Height);
-
-        private static int GetGradientTextureDimension(float renderSize)
-        {
-            var pixels = Math.Max(1, (int) Math.Ceiling(Math.Abs(renderSize)));
-            if (pixels >= GradientTextureMaximumDimension)
-                return GradientTextureMaximumDimension;
-
-            return Math.Min(GradientTextureMaximumDimension,
-                (pixels + GradientTextureSizeBucket - 1) / GradientTextureSizeBucket *
-                GradientTextureSizeBucket);
-        }
+        private int GetGradientTextureHeight() =>
+            GradientTexture.GetTextureDimension(RenderRectangle.Height);
 
         private void ApplyTransparentBackground()
         {
@@ -769,8 +663,6 @@ namespace Wobble.Graphics.UI.Navigation
                 Type = NavigationBarBackgroundType.SolidColor,
                 SolidColor = Color.Transparent
             };
-
-        private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 
         private void CreateAnimatedBorder()
         {
