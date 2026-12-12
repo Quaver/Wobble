@@ -30,6 +30,8 @@ namespace Wobble.Graphics.Sprites.Text
         private float _fontSize;
         private FontSystem _fontSystem;
         private FreeTypeFontLoader _fontLoader;
+        private readonly Dictionary<float, (float LayoutHeight, float DrawOffset, float CapHeight)> _verticalLayoutCache =
+            new Dictionary<float, (float LayoutHeight, float DrawOffset, float CapHeight)>();
 
         public event EventHandler Changed;
 
@@ -132,6 +134,7 @@ namespace Wobble.Graphics.Sprites.Text
         private void Load(WobbleFontFace font, int implicitFontSizeReduction,
             Dictionary<string, WobbleFontFace> addedFonts)
         {
+            _verticalLayoutCache.Clear();
             _fontLoader = new FreeTypeFontLoader();
             _fontSystem = new FontSystem(new FontSystemSettings { FontLoader = _fontLoader });
 
@@ -146,6 +149,39 @@ namespace Wobble.Graphics.Sprites.Text
             }
 
             FontSize = _fontSize == 0 ? DefaultSize : _fontSize;
+        }
+
+        internal void GetVerticalLayout(out float layoutHeight, out float drawOffset, out float capHeight)
+        {
+            if (_verticalLayoutCache.TryGetValue(_fontSize, out var cached))
+            {
+                layoutHeight = cached.LayoutHeight;
+                drawOffset = cached.DrawOffset;
+                capHeight = cached.CapHeight;
+                return;
+            }
+
+            // "H" measures cap height; "Hgj" adds descenders so every string shares centered bounds and a stable baseline.
+            var capBounds = Store.TextBounds("H", Microsoft.Xna.Framework.Vector2.Zero);
+            capHeight = capBounds.Y2 - capBounds.Y;
+
+            if (capHeight <= 0)
+            {
+                layoutHeight = Store.LineHeight;
+                drawOffset = 0;
+                capHeight = layoutHeight;
+            }
+            else
+            {
+                var fullBounds = Store.TextBounds("Hgj", Microsoft.Xna.Framework.Vector2.Zero);
+                var fullHeight = fullBounds.Y2 - fullBounds.Y;
+                var extensionHeight = Math.Max(0, fullHeight - capHeight);
+
+                layoutHeight = Math.Max(Store.LineHeight, capHeight + extensionHeight * 2f);
+                drawOffset = (layoutHeight - capHeight) / 2f - capBounds.Y;
+            }
+
+            _verticalLayoutCache[_fontSize] = (layoutHeight, drawOffset, capHeight);
         }
 
         private static Dictionary<string, WobbleFontFace> ToFontFaces(Dictionary<string, byte[]> fonts)

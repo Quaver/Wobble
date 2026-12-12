@@ -98,6 +98,11 @@ namespace Wobble
         public ResourceStore<byte[]> Resources { get; set; } = new ResourceStore<byte[]>();
 
         /// <summary>
+        ///     Maximum time (in milliseconds) spent per frame draining budgeted render-target work.
+        /// </summary>
+        private const double BudgetedRenderTargetDrawBudgetMs = 1.0;
+
+        /// <summary>
         /// </summary>
         private object ScheduledRenderTargetDrawsLock { get; } = new object();
 
@@ -108,6 +113,11 @@ namespace Wobble
         /// <summary>
         /// </summary>
         private List<Action> ScheduledRenderTargetDrawsToRun { get; } = new List<Action>();
+
+        /// <summary>
+        ///     FIFO queue of non-critical render-target work drained under a per-frame time budget.
+        /// </summary>
+        private Queue<Action> BudgetedRenderTargetDraws { get; } = new Queue<Action>();
 
         /// <summary>
         ///     The sprite used for clearing the alpha channel. Its alpha must be 1 (fully opaque) and its color does not matter.
@@ -177,6 +187,20 @@ namespace Wobble
             // Draw actions are consumed in reverse order, so index zero runs last.
             lock (ScheduledRenderTargetDrawsLock)
                 ScheduledRenderTargetDraws.Insert(0, action);
+        }
+
+        /// <summary>
+        ///     Schedules non-critical render-target work (such as async texture uploads or cached surface renders)
+        ///     to be drained across frames under a per-frame time budget so frame pacing stays smooth.
+        /// </summary>
+        /// <param name="action"></param>
+        public void ScheduleBudgetedRenderTargetDraw(Action action)
+        {
+            if (action == null)
+                return;
+
+            lock (ScheduledRenderTargetDrawsLock)
+                BudgetedRenderTargetDraws.Enqueue(action);
         }
 
         /// <summary>
@@ -419,23 +443,49 @@ namespace Wobble
 
             ScheduledRenderTargetDrawsToRun.Clear();
 
+            var budgetedPendingCount = 0;
+
             lock (ScheduledRenderTargetDrawsLock)
             {
                 ScheduledRenderTargetDrawsToRun.AddRange(ScheduledRenderTargetDraws);
                 ScheduledRenderTargetDraws.Clear();
+                budgetedPendingCount = BudgetedRenderTargetDraws.Count;
             }
 
             var scheduledRenderTargetDrawCount = ScheduledRenderTargetDrawsToRun.Count;
 
 #if DEBUG
-            PerformanceStats.BeginDraw(scheduledRenderTargetDrawCount, ScreenManager.CurrentScreenName,
-                GraphicsDevice.Metrics);
+            PerformanceStats.BeginDraw(scheduledRenderTargetDrawCount + budgetedPendingCount, ScreenManager.CurrentScreenName, GraphicsDevice.Metrics);
 #endif
+
+            var renderTargetPhaseStartedTimestamp = Stopwatch.GetTimestamp();
 
             for (var i = scheduledRenderTargetDrawCount - 1; i >= 0; i--)
                 ScheduledRenderTargetDrawsToRun[i]?.Invoke();
 
             ScheduledRenderTargetDrawsToRun.Clear();
+
+            if (budgetedPendingCount > 0)
+            {
+                while (true)
+                {
+                    Action budgetedAction = null;
+
+                    lock (ScheduledRenderTargetDrawsLock)
+                    {
+                        if (BudgetedRenderTargetDraws.Count > 0)
+                            budgetedAction = BudgetedRenderTargetDraws.Dequeue();
+                    }
+
+                    if (budgetedAction == null)
+                        break;
+
+                    budgetedAction.Invoke();
+
+                    if (Stopwatch.GetElapsedTime(renderTargetPhaseStartedTimestamp).TotalMilliseconds >= BudgetedRenderTargetDrawBudgetMs)
+                        break;
+                }
+            }
 
 #if DEBUG
             DebugScheduledRenderTargetDrawMs = ElapsedMilliseconds(phaseStartedTimestamp);
