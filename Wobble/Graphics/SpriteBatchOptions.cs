@@ -27,25 +27,26 @@ namespace Wobble.Graphics
         ///     Temporary virtual-screen clip inherited by nested draw scopes. Render targets are intentionally excluded
         ///     because their coordinates are local to the target.
         /// </summary>
-        internal static Rectangle? ActiveClipRectangle { get; set; }
+        internal static RectangleF? ActiveClipRectangle { get; set; }
 
-        internal static Rectangle? PushClip(RectangleF rectangle)
+        internal static RectangleF? PushClip(RectangleF rectangle)
         {
             var previousClip = ActiveClipRectangle;
-            var left = (int) Math.Floor(rectangle.Left);
-            var top = (int) Math.Floor(rectangle.Top);
-            var right = (int) Math.Ceiling(rectangle.Right);
-            var bottom = (int) Math.Ceiling(rectangle.Bottom);
-            var clip = new Rectangle(left, top, right - left, bottom - top);
-
-            if (previousClip.HasValue)
-                clip = Rectangle.Intersect(previousClip.Value, clip);
-
+            var clip = previousClip.HasValue ? Intersect(previousClip.Value, rectangle) : rectangle;
             ActiveClipRectangle = clip;
             return previousClip;
         }
 
-        internal static void RestoreClip(Rectangle? rectangle) => ActiveClipRectangle = rectangle;
+        internal static void RestoreClip(RectangleF? rectangle) => ActiveClipRectangle = rectangle;
+
+        private static RectangleF Intersect(RectangleF a, RectangleF b)
+        {
+            var left = Math.Max(a.Left, b.Left);
+            var top = Math.Max(a.Top, b.Top);
+            var right = Math.Min(a.Right, b.Right);
+            var bottom = Math.Min(a.Bottom, b.Bottom);
+            return new RectangleF(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
+        }
 
         public SpriteSortMode SortMode { get; set; } = SpriteSortMode.Deferred;
         public BlendState BlendState { get; set; } = BlendState.NonPremultiplied;
@@ -101,13 +102,16 @@ namespace Wobble.Graphics
                 Shader?.ShaderEffect, matrix);
         }
 
-        private static Rectangle ToBackBufferRectangle(Rectangle rectangle)
+        /// <summary>
+        ///     Converts a virtual-screen rectangle to back-buffer scissor bounds matching GPU top-left pixel-center rasterization.
+        /// </summary>
+        internal static Rectangle ToBackBufferRectangle(RectangleF rectangle)
         {
-            var left = (int) Math.Floor(rectangle.Left * WindowManager.ScreenScale.X);
-            var top = (int) Math.Floor(rectangle.Top * WindowManager.ScreenScale.Y);
-            var right = (int) Math.Ceiling(rectangle.Right * WindowManager.ScreenScale.X);
-            var bottom = (int) Math.Ceiling(rectangle.Bottom * WindowManager.ScreenScale.Y);
-            return new Rectangle(left, top, right - left, bottom - top);
+            var left = (int) Math.Ceiling(rectangle.Left * WindowManager.ScreenScale.X - 0.5);
+            var top = (int) Math.Ceiling(rectangle.Top * WindowManager.ScreenScale.Y - 0.5);
+            var right = (int) Math.Ceiling(rectangle.Right * WindowManager.ScreenScale.X - 0.5);
+            var bottom = (int) Math.Ceiling(rectangle.Bottom * WindowManager.ScreenScale.Y - 0.5);
+            return new Rectangle(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
         }
 
         private static RasterizerState GetScissorRasterizerState(RasterizerState rasterizerState)
