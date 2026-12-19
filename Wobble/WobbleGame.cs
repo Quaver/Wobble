@@ -23,6 +23,7 @@ using Wobble.Managers;
 using Wobble.Platform;
 using Wobble.Platform.Linux;
 using Wobble.Screens;
+using Wobble.Timing;
 using Wobble.Window;
 using NativeLibrary = Wobble.Platform.Linux.NativeLibrary;
 
@@ -55,6 +56,16 @@ namespace Wobble
         /// <summary>
         /// </summary>
         public GraphicsDeviceManager Graphics { get; }
+
+        /// <summary>
+        ///     Whether this game instance requested the Wayland video driver on Linux.
+        /// </summary>
+        public bool PreferWaylandRequested { get; }
+
+        /// <summary>
+        ///     Manages display refresh rate detection, VSync, and VRR frame pacing.
+        /// </summary>
+        public FrameSyncManager FrameSync { get; }
 
         /// <summary>
         ///    Used for drawing textures
@@ -148,6 +159,12 @@ namespace Wobble
         protected virtual bool DrawGlobalUserInterface => false;
 
         /// <summary>
+        ///     Whether <see cref="FrameSync"/> should automatically wait for the next paced frame slot
+        ///     at the end of <see cref="EndDraw"/> right after buffer presentation.
+        /// </summary>
+        protected virtual bool AutoPaceInEndDraw => true;
+
+        /// <summary>
         ///     Initializes <see cref="_beginCalled"/>.
         /// </summary>
         static WobbleGame()
@@ -208,6 +225,7 @@ namespace Wobble
         /// </summary>
         protected WobbleGame(bool preferWayland = false) : base(preferWayland)
         {
+            PreferWaylandRequested = preferWayland;
             Directory.SetCurrentDirectory(WorkingDirectory);
             Environment.CurrentDirectory = WorkingDirectory;
             NativeAssemblies.Copy();
@@ -218,6 +236,7 @@ namespace Wobble
             };
 
             GameBase.Game = this;
+            FrameSync = new FrameSyncManager(this);
             GlobalUserInterface = new GlobalUserInterface();
             MainThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
 
@@ -315,6 +334,7 @@ namespace Wobble
             Window.ClientSizeChanged += WindowManager.OnClientSizeChanged;
 
             base.Initialize();
+            FrameSync.Initialize();
         }
 
         /// <summary>
@@ -345,6 +365,7 @@ namespace Wobble
             WobbleAssets.Dispose();
             TextureManager.Dispose();
             Resources?.Dispose();
+            FrameSync?.Dispose();
             Window.ClientSizeChanged -= WindowManager.OnClientSizeChanged;
             WindowManager.UnHookEvents();
             AudioManager.Dispose();
@@ -376,8 +397,9 @@ namespace Wobble
             TimeSinceLastFrame = gameTime.ElapsedGameTime.TotalMilliseconds;
             TimeRunningPrecise += gameTime.ElapsedGameTime.TotalMilliseconds;
 
-            // Keep the window updated with the current resolution.
+            // Keep the window updated with the current resolution and display sync state.
             WindowManager.Update();
+            FrameSync.Update(gameTime);
             MouseManager.Update();
             KeyboardManager.Update();
             JoystickManager.Update();
@@ -422,6 +444,9 @@ namespace Wobble
             PerformanceStats.RecordUpdateTimings(inputUpdateMs, screenUpdateMs, globalUiUpdateMs, audioLogUpdateMs,
                 ElapsedMilliseconds(updateStartedTimestamp));
 #endif
+
+            if (AutoPaceInEndDraw && FrameSync.ShouldSuppressDraw())
+                SuppressDraw();
 
             base.Update(gameTime);
         }
@@ -522,9 +547,12 @@ namespace Wobble
 #endif
         }
 
-#if DEBUG
+        /// <summary>
+        ///     Finalizes frame rendering, presents the swap chain, and paces the next frame when active.
+        /// </summary>
         protected override void EndDraw()
         {
+#if DEBUG
             if (IsReadyToUpdate)
             {
                 var overlayDrawMs = 0d;
@@ -540,13 +568,18 @@ namespace Wobble
                 PerformanceStats.RecordDrawTimings(DebugScheduledRenderTargetDrawMs, DebugScreenDrawMs, DebugGlobalUiDrawMs, overlayDrawMs,
                     DebugGameDrawMs, ElapsedMilliseconds(DebugDrawStartedTimestamp), DebugDrawnDrawableCount);
             }
+#endif
 
             if (SpriteBatch != null)
                 TryEndBatch();
 
             base.EndDraw();
+
+            if (IsReadyToUpdate && AutoPaceInEndDraw)
+                FrameSync.WaitForNextFrame();
         }
 
+#if DEBUG
         private static double ElapsedMilliseconds(long startedTimestamp) =>
             Stopwatch.GetElapsedTime(startedTimestamp).TotalMilliseconds;
 #endif
