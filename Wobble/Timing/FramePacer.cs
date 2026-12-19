@@ -96,6 +96,33 @@ namespace Wobble.Timing
         }
 
         /// <summary>
+        ///     Non-blocking check that consumes the next scheduled frame slot if its deadline has arrived.
+        ///     Returns true when the caller should render/present now (or when the limit is 0),
+        ///     and false when it is too early so updates can continue uncapped.
+        /// </summary>
+        /// <returns></returns>
+        public bool TryConsumeFrameSlot()
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+
+            if (TargetFramesPerSecond <= 0)
+                return true;
+
+            var deadline = epoch + (long)Math.Ceiling(nextFrame * (Stopwatch.Frequency / TargetFramesPerSecond));
+            var now = Stopwatch.GetTimestamp();
+
+            if (now < deadline)
+                return false;
+
+            lastFrameTimestamp = now;
+
+            // Discard slots lost to slow frames or scheduling delays so we never burst to catch up.
+            var elapsedSlots = (long)Math.Floor((now - epoch) * (TargetFramesPerSecond / Stopwatch.Frequency));
+            nextFrame = Math.Max(nextFrame + 1, elapsedSlots + 1);
+            return true;
+        }
+
+        /// <summary>
         ///     Blocks until the next scheduled frame slot arrives.
         ///     Returns immediately when the limit is 0.
         /// </summary>

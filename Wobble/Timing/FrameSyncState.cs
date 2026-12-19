@@ -28,18 +28,27 @@ namespace Wobble.Timing
         public bool UseWaylandVsync { get; }
 
         /// <summary>
+        ///     Controls whether paced modes decouple Update (UPS) from Draw (FPS) via non-blocking draw suppression.
+        ///     Null means automatic (enabled on Wayland in VRR mode).
+        /// </summary>
+        public bool? UncappedUpdates { get; }
+
+        /// <summary>
         ///     Initializes a new <see cref="FrameSyncState"/> snapshot.
         /// </summary>
         /// <param name="mode"></param>
         /// <param name="customFpsLimit"></param>
         /// <param name="vrrHeadroomHz"></param>
         /// <param name="useWaylandVsync"></param>
-        public FrameSyncState(FrameSyncMode mode, int customFpsLimit, int vrrHeadroomHz, bool useWaylandVsync)
+        /// <param name="uncappedUpdates"></param>
+        public FrameSyncState(FrameSyncMode mode, int customFpsLimit, int vrrHeadroomHz, bool useWaylandVsync,
+            bool? uncappedUpdates = null)
         {
             Mode = mode;
             CustomFpsLimit = customFpsLimit;
             VrrHeadroomHz = vrrHeadroomHz;
             UseWaylandVsync = useWaylandVsync;
+            UncappedUpdates = uncappedUpdates;
         }
 
         /// <inheritdoc />
@@ -47,14 +56,15 @@ namespace Wobble.Timing
             Mode == other.Mode &&
             CustomFpsLimit == other.CustomFpsLimit &&
             VrrHeadroomHz == other.VrrHeadroomHz &&
-            UseWaylandVsync == other.UseWaylandVsync;
+            UseWaylandVsync == other.UseWaylandVsync &&
+            UncappedUpdates == other.UncappedUpdates;
 
         /// <inheritdoc />
         public override bool Equals(object obj) => obj is FrameSyncState other && Equals(other);
 
         /// <inheritdoc />
         public override int GetHashCode() =>
-            HashCode.Combine((int)Mode, CustomFpsLimit, VrrHeadroomHz, UseWaylandVsync);
+            HashCode.Combine((int)Mode, CustomFpsLimit, VrrHeadroomHz, UseWaylandVsync, UncappedUpdates);
 
         /// <summary>
         ///     Returns true if two sync state snapshots are equal.

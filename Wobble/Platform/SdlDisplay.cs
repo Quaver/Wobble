@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using Microsoft.Xna.Framework;
 using Wobble.Timing;
 using InteropNativeLibrary = System.Runtime.InteropServices.NativeLibrary;
 
@@ -142,7 +143,13 @@ namespace Wobble.Platform
 
             foreach (var candidate in candidates)
             {
-                if (InteropNativeLibrary.TryLoad(candidate, out var handle))
+                if (InteropNativeLibrary.TryLoad(candidate, typeof(Game).Assembly, null, out var handle))
+                    return handle;
+
+                if (InteropNativeLibrary.TryLoad(candidate, typeof(WobbleGame).Assembly, null, out handle))
+                    return handle;
+
+                if (InteropNativeLibrary.TryLoad(candidate, out handle))
                     return handle;
 
                 var basePath = Path.Combine(AppContext.BaseDirectory, candidate);
@@ -161,7 +168,13 @@ namespace Wobble.Platform
             if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
                 return new[] { "libSDL2-2.0.0.dylib", "libSDL2.dylib" };
 
-            return new[] { "libSDL2-2.0.so.0", Path.Combine("x64", "libSDL2-2.0.so.0"), "libSDL2.so" };
+            return new[]
+            {
+                "libSDL2-2.0.so.0",
+                "libSDL2-2.0.so",
+                "libSDL2.so",
+                Path.Combine("x64", "libSDL2-2.0.so.0")
+            };
         }
 
         private static T TryGetExport<T>(IntPtr libraryHandle, string exportName) where T : Delegate

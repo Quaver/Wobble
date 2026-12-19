@@ -58,7 +58,9 @@ namespace Wobble.Tests.Screens.Tests.Vrr
 
         private int sampleWriteIndex;
         private int sampleCount;
-        private long lastFrameTimestamp;
+        private long lastUpdateTimestamp;
+        private long lastDrawTimestamp;
+        private int updatesSinceTelemetryRefresh;
         private double telemetryRefreshAccumulatorMs;
         private double patternElapsedSeconds;
 
@@ -77,6 +79,7 @@ namespace Wobble.Tests.Screens.Tests.Vrr
         private RoundedButton vrrToggleButton;
         private RoundedButton vsyncToggleButton;
         private RoundedButton uncappedButton;
+        private RoundedButton uncappedUpsButton;
         private SpriteTextPlus modeDescriptionText;
 
         // Load pattern buttons
@@ -101,7 +104,7 @@ namespace Wobble.Tests.Screens.Tests.Vrr
         private SpriteTextPlus minMaxFrameValue;
         private SpriteTextPlus p99FrameValue;
         private SpriteTextPlus jitterValue;
-        private SpriteTextPlus sampleCountValue;
+        private SpriteTextPlus liveUpsValue;
 
         // Graph reference lines
         private Sprite refreshLine1x;
@@ -130,7 +133,9 @@ namespace Wobble.Tests.Screens.Tests.Vrr
             // Start in VRR mode so the screen immediately demonstrates VRR pacing.
             frameSync.SetMode(FrameSyncMode.Vrr);
             RefreshUiState();
-            lastFrameTimestamp = Stopwatch.GetTimestamp();
+            var now = Stopwatch.GetTimestamp();
+            lastUpdateTimestamp = now;
+            lastDrawTimestamp = now;
         }
 
         private void CreateHeader()
@@ -253,16 +258,19 @@ namespace Wobble.Tests.Screens.Tests.Vrr
         {
             var panel = CreatePanel(-325, 280, 630, 420, "SYNC CONTROLS");
 
-            vrrToggleButton = CreateActionButton(panel, 24, 52, 186, 46, "VRR: ON [1]", ToggleVrr);
-            vsyncToggleButton = CreateActionButton(panel, 222, 52, 186, 46, "VSync: OFF [2]", ToggleVsync);
-            uncappedButton = CreateActionButton(panel, 420, 52, 186, 46, "Uncapped [3]", EnableUncapped);
+            vrrToggleButton = CreateActionButton(panel, 24, 48, 186, 42, "VRR: ON [1]", ToggleVrr);
+            vsyncToggleButton = CreateActionButton(panel, 222, 48, 186, 42, "VSync: OFF [2]", ToggleVsync);
+            uncappedButton = CreateActionButton(panel, 420, 48, 186, 42, "Uncapped [3]", EnableUncapped);
+
+            uncappedUpsButton = CreateActionButton(panel, 24, 98, 290, 36, "Uncapped UPS: Auto [U]",
+                CycleUncappedUpdates);
 
             modeDescriptionText = new SpriteTextPlus(FontManager.GetWobbleFont("inter-regular"), string.Empty, 13)
             {
                 Parent = panel,
                 Alignment = Alignment.TopLeft,
                 X = 24,
-                Y = 114,
+                Y = 144,
                 Tint = MutedColor
             };
 
@@ -271,17 +279,17 @@ namespace Wobble.Tests.Screens.Tests.Vrr
                 Parent = panel,
                 Alignment = Alignment.TopLeft,
                 X = 24,
-                Y = 160,
+                Y = 178,
                 Tint = Color.White
             };
 
-            nativeLoadButton = CreateActionButton(panel, 24, 190, 136, 40, "Native",
+            nativeLoadButton = CreateActionButton(panel, 24, 206, 136, 38, "Native",
                 () => SetLoadPattern(SimulatedLoadPattern.Native));
-            sweepLoadButton = CreateActionButton(panel, 170, 190, 136, 40, "VRR Sweep",
+            sweepLoadButton = CreateActionButton(panel, 170, 206, 136, 38, "VRR Sweep",
                 () => SetLoadPattern(SimulatedLoadPattern.VrrSweep));
-            nonDivisorLoadButton = CreateActionButton(panel, 316, 190, 146, 40, "Non-Divisor",
+            nonDivisorLoadButton = CreateActionButton(panel, 316, 206, 146, 38, "Non-Divisor",
                 () => SetLoadPattern(SimulatedLoadPattern.NonDivisor));
-            stepLoadButton = CreateActionButton(panel, 472, 190, 134, 40, "Step",
+            stepLoadButton = CreateActionButton(panel, 472, 206, 134, 38, "Step",
                 () => SetLoadPattern(SimulatedLoadPattern.Step));
 
             new SpriteTextPlus(FontManager.GetWobbleFont("inter-regular"),
@@ -290,7 +298,7 @@ namespace Wobble.Tests.Screens.Tests.Vrr
                 Parent = panel,
                 Alignment = Alignment.TopLeft,
                 X = 24,
-                Y = 242,
+                Y = 254,
                 Tint = MutedColor
             };
 
@@ -299,27 +307,27 @@ namespace Wobble.Tests.Screens.Tests.Vrr
                 Parent = panel,
                 Alignment = Alignment.TopLeft,
                 X = 24,
-                Y = 286,
+                Y = 290,
                 Tint = Color.White
             };
 
-            CreateActionButton(panel, 24, 316, 42, 40, "-", () => AdjustHeadroom(-1));
-            CreateActionButton(panel, 230, 316, 42, 40, "+", () => AdjustHeadroom(1));
+            CreateActionButton(panel, 24, 318, 42, 38, "-", () => AdjustHeadroom(-1));
+            CreateActionButton(panel, 230, 318, 42, 38, "+", () => AdjustHeadroom(1));
 
             headroomText = new SpriteTextPlus(FontManager.GetWobbleFont("inter-semibold"), "Headroom: -3 Hz", 14)
             {
                 Parent = panel,
                 Alignment = Alignment.TopLeft,
                 X = 80,
-                Y = 327,
+                Y = 328,
                 Tint = Color.White
             };
 
-            fullscreenButton = CreateActionButton(panel, 288, 316, 184, 40, "Fullscreen: OFF [F]", ToggleFullscreen);
-            CreateActionButton(panel, 482, 316, 124, 40, "Refresh [R]", RefreshDisplay);
+            fullscreenButton = CreateActionButton(panel, 288, 318, 184, 38, "Fullscreen: OFF [F]", ToggleFullscreen);
+            CreateActionButton(panel, 482, 318, 124, 38, "Refresh [R]", RefreshDisplay);
 
             new SpriteTextPlus(FontManager.GetWobbleFont("inter-regular"),
-                "Keys: [1] VRR  ·  [2] VSync  ·  [3] Uncapped  ·  [F] Fullscreen  ·  [R] Refresh", 12)
+                "Keys: [1] VRR  ·  [2] VSync  ·  [3] Uncapped  ·  [U] Uncapped UPS  ·  [F] Fullscreen  ·  [R] Refresh", 12)
             {
                 Parent = panel,
                 Alignment = Alignment.TopLeft,
@@ -359,7 +367,7 @@ namespace Wobble.Tests.Screens.Tests.Vrr
             p99FrameValue = CreateKeyValue(panel, "P99 Frame", 342, 162, 260);
 
             jitterValue = CreateKeyValue(panel, "Jitter (SD)", 24, 188, 300);
-            sampleCountValue = CreateKeyValue(panel, "Window", 342, 188, 260);
+            liveUpsValue = CreateKeyValue(panel, "Live UPS", 342, 188, 260);
 
             new SpriteTextPlus(FontManager.GetWobbleFont("inter-semibold"), "FRAMETIME GRAPH (LAST 160 FRAMES)", 13)
             {
@@ -545,6 +553,20 @@ namespace Wobble.Tests.Screens.Tests.Vrr
             RefreshUiState();
         }
 
+        private void CycleUncappedUpdates()
+        {
+            bool? next = frameSync.UncappedUpdates switch
+            {
+                null => true,
+                true => false,
+                false => null
+            };
+
+            frameSync.SetUncappedUpdates(next);
+            ResetSamples();
+            RefreshUiState();
+        }
+
         private void SetLoadPattern(SimulatedLoadPattern pattern)
         {
             if (loadPattern == pattern)
@@ -590,7 +612,12 @@ namespace Wobble.Tests.Screens.Tests.Vrr
         {
             sampleWriteIndex = 0;
             sampleCount = 0;
-            lastFrameTimestamp = Stopwatch.GetTimestamp();
+            updatesSinceTelemetryRefresh = 0;
+            telemetryRefreshAccumulatorMs = 0;
+
+            var now = Stopwatch.GetTimestamp();
+            lastUpdateTimestamp = now;
+            lastDrawTimestamp = now;
 
             for (var i = 0; i < SampleCapacity; i++)
                 graphBars[i].Visible = false;
@@ -610,6 +637,14 @@ namespace Wobble.Tests.Screens.Tests.Vrr
             SetButtonState(vsyncToggleButton, isVsync ? "VSync: ON [2]" : "VSync: OFF [2]", isVsync, AccentColor);
             SetButtonState(uncappedButton, "Uncapped [3]", isUncapped, WarningColor);
 
+            var uncappedLabel = frameSync.UncappedUpdates switch
+            {
+                null => frameSync.IsUncappedUpdatesActive ? "Uncapped UPS: Auto (ON) [U]" : "Uncapped UPS: Auto (OFF) [U]",
+                true => "Uncapped UPS: ON [U]",
+                false => "Uncapped UPS: OFF [U]"
+            };
+            SetButtonState(uncappedUpsButton, uncappedLabel, frameSync.IsUncappedUpdatesActive, SelectedColor);
+
             SetButtonState(nativeLoadButton, "Native", loadPattern == SimulatedLoadPattern.Native, AccentColor);
             SetButtonState(sweepLoadButton, "VRR Sweep", loadPattern == SimulatedLoadPattern.VrrSweep, AccentColor);
             SetButtonState(nonDivisorLoadButton, "Non-Divisor", loadPattern == SimulatedLoadPattern.NonDivisor, AccentColor);
@@ -623,15 +658,20 @@ namespace Wobble.Tests.Screens.Tests.Vrr
 
             if (isVrr)
             {
-                modeDescriptionText.Text = "VRR: VSync OFF + paced below display Hz for smooth adaptive refresh.";
-                modeValue.Text = "VRR (Immediate)";
+                modeDescriptionText.Text = frameSync.IsUncappedUpdatesActive
+                    ? "VRR (Uncapped UPS): Draw paced below display Hz while updates stay uncapped."
+                    : "VRR: VSync OFF + paced below display Hz for smooth adaptive refresh.";
+                modeValue.Text = frameSync.IsUncappedUpdatesActive ? "VRR (Uncapped UPS)" : "VRR (Immediate)";
                 modeValue.Tint = SuccessColor;
                 stripModeBadge.Tint = SuccessColor;
             }
             else if (isVsync)
             {
-                modeDescriptionText.Text = "VSync: waits for fixed monitor vblank; dips below Hz produce judder.";
-                modeValue.Text = "VSync (Fixed)";
+                var waylandActive = GameBase.Game.WaylandVsync;
+                modeDescriptionText.Text = waylandActive
+                    ? "Wayland VSync: compositor frame callbacks pace Draw while UPS stays uncapped."
+                    : "VSync: waits for fixed monitor vblank; dips below Hz produce judder.";
+                modeValue.Text = waylandActive ? "Wayland VSync" : "VSync (Fixed)";
                 modeValue.Tint = AccentColor;
                 stripModeBadge.Tint = AccentColor;
             }
@@ -666,14 +706,19 @@ namespace Wobble.Tests.Screens.Tests.Vrr
             var windowMode = GameBase.Game.Graphics.IsFullScreen ? "Fullscreen" : "Windowed";
             driverValue.Text = $"{driverName} · {windowMode}";
 
-            var swapInterval = frameSync.CurrentSwapInterval;
-            swapIntervalValue.Text = swapInterval switch
+            if (GameBase.Game.WaylandVsync)
+                swapIntervalValue.Text = "0 (Wayland Callback)";
+            else
             {
-                0 => "0 (Immediate)",
-                1 => "1 (VSync)",
-                -1 => "-1 (Adaptive)",
-                _ => swapInterval.ToString()
-            };
+                var swapInterval = frameSync.CurrentSwapInterval;
+                swapIntervalValue.Text = swapInterval switch
+                {
+                    0 => "0 (Immediate)",
+                    1 => "1 (VSync)",
+                    -1 => "-1 (Adaptive)",
+                    _ => swapInterval.ToString()
+                };
+            }
 
             var reportedHz = info.IsValid ? info.RefreshRate : FrameSyncManager.FallbackRefreshRateHz;
             vrrTargetValue.Text = $"{frameSync.VrrTargetFps} FPS ({reportedHz} - {frameSync.VrrHeadroomHz})";
@@ -715,29 +760,28 @@ namespace Wobble.Tests.Screens.Tests.Vrr
         {
             HandleKeyboardShortcuts();
 
-            // Record true monotonic frame-to-frame interval.
             var now = Stopwatch.GetTimestamp();
-            var frameMs = (now - lastFrameTimestamp) * 1000.0 / Stopwatch.Frequency;
-            lastFrameTimestamp = now;
+            var updateMs = (now - lastUpdateTimestamp) * 1000.0 / Stopwatch.Frequency;
+            lastUpdateTimestamp = now;
 
-            if (frameMs > 0 && frameMs < 500)
-                RecordSample(frameMs);
+            updatesSinceTelemetryRefresh++;
 
             // Advance motion bars at constant pixel velocity so tearing/judder is easy to spot.
-            var dtSeconds = Math.Min(0.1, frameMs / 1000.0);
+            var dtSeconds = Math.Min(0.1, updateMs / 1000.0);
             UpdateMotionBars(dtSeconds);
 
             // Apply optional simulated variable-FPS load to expose VSync quantization vs VRR smoothness.
             UpdateSimulatedLoad(dtSeconds);
 
-            telemetryRefreshAccumulatorMs += frameMs;
+            telemetryRefreshAccumulatorMs += updateMs;
             if (telemetryRefreshAccumulatorMs >= 150)
             {
+                var ups = updatesSinceTelemetryRefresh / (telemetryRefreshAccumulatorMs / 1000.0);
                 telemetryRefreshAccumulatorMs = 0;
-                UpdateLiveMetrics();
+                updatesSinceTelemetryRefresh = 0;
+                UpdateLiveMetrics(ups);
             }
 
-            UpdateFrametimeGraph();
             Container?.Update(gameTime);
         }
 
@@ -749,6 +793,8 @@ namespace Wobble.Tests.Screens.Tests.Vrr
                 ToggleVsync();
             else if (KeyboardManager.IsUniqueKeyPress(Keys.D3))
                 EnableUncapped();
+            else if (KeyboardManager.IsUniqueKeyPress(Keys.U))
+                CycleUncappedUpdates();
             else if (KeyboardManager.IsUniqueKeyPress(Keys.F))
                 ToggleFullscreen();
             else if (KeyboardManager.IsUniqueKeyPress(Keys.R))
@@ -815,7 +861,15 @@ namespace Wobble.Tests.Screens.Tests.Vrr
 
             UpdateGraphReferenceLines();
             simulatedLoadPacer.UpdateLimit(currentSimulatedFps);
-            simulatedLoadPacer.WaitForNextFrame();
+
+            // Keep updates uncapped when non-blocking draw pacing or Wayland VSync is active.
+            if (frameSync.IsUncappedUpdatesActive || GameBase.Game.WaylandVsync)
+            {
+                if (!simulatedLoadPacer.TryConsumeFrameSlot())
+                    GameBase.Game.SuppressDraw();
+            }
+            else
+                simulatedLoadPacer.WaitForNextFrame();
         }
 
         private void RecordSample(double frameMs)
@@ -827,8 +881,10 @@ namespace Wobble.Tests.Screens.Tests.Vrr
                 sampleCount++;
         }
 
-        private void UpdateLiveMetrics()
+        private void UpdateLiveMetrics(double ups)
         {
+            liveUpsValue.Text = $"{ups:0} UPS";
+
             if (sampleCount == 0)
                 return;
 
@@ -869,13 +925,12 @@ namespace Wobble.Tests.Screens.Tests.Vrr
             avgFrameValue.Text = $"{avg:0.00} ms";
             minMaxFrameValue.Text = $"{min:0.00} / {max:0.00} ms";
             p99FrameValue.Text = $"{p99:0.00} ms";
-            sampleCountValue.Text = $"{sampleCount} / {SampleCapacity} frames";
 
             var smoothnessTag = stdDev < 0.8 ? "Smooth" : stdDev < 2.2 ? "Moderate" : "Judder";
             jitterValue.Text = $"{stdDev:0.00} ms ({smoothnessTag})";
             jitterValue.Tint = stdDev < 0.8 ? SuccessColor : stdDev < 2.2 ? WarningColor : DangerColor;
 
-            stripModeBadge.Text = $"MODE: {modeValue.Text.ToUpperInvariant()}  ·  {fps:0.0} FPS  ·  {avg:0.00} ms";
+            stripModeBadge.Text = $"MODE: {modeValue.Text.ToUpperInvariant()}  ·  {fps:0.0} FPS  ·  {ups:0} UPS  ·  {avg:0.00} ms";
         }
 
         private void UpdateFrametimeGraph()
@@ -910,6 +965,15 @@ namespace Wobble.Tests.Screens.Tests.Vrr
         /// <inheritdoc />
         public override void Draw(GameTime gameTime)
         {
+            var now = Stopwatch.GetTimestamp();
+            var frameMs = (now - lastDrawTimestamp) * 1000.0 / Stopwatch.Frequency;
+            lastDrawTimestamp = now;
+
+            if (frameMs > 0 && frameMs < 500)
+                RecordSample(frameMs);
+
+            UpdateFrametimeGraph();
+
             GameBase.Game.GraphicsDevice.Clear(BackgroundColor);
             Container?.Draw(gameTime);
         }

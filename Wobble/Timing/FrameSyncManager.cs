@@ -52,9 +52,16 @@ namespace Wobble.Timing
 
         /// <summary>
         ///     When true and running on Wayland, enables MonoGame's Wayland frame-callback VSync
-        ///     while in <see cref="FrameSyncMode.Vsync"/>.
+        ///     while in <see cref="FrameSyncMode.Vsync"/> so UPS stays uncapped and Wayland never stalls when occluded.
+        ///     Defaults to true.
         /// </summary>
-        public bool UseWaylandVsync { get; private set; }
+        public bool UseWaylandVsync { get; private set; } = true;
+
+        /// <summary>
+        ///     Controls whether paced modes decouple Update (UPS) from Draw (FPS) using non-blocking draw suppression.
+        ///     When null (default), automatically enabled on Wayland in <see cref="FrameSyncMode.Vrr"/> so UPS remains uncapped.
+        /// </summary>
+        public bool? UncappedUpdates { get; private set; }
 
         /// <summary>
         ///     The most recently queried display and presentation info for the game window.
@@ -65,6 +72,34 @@ namespace Wobble.Timing
         ///     The effective FPS limit currently enforced by the internal <see cref="FramePacer"/> (0 when uncapped).
         /// </summary>
         public int EffectiveFpsLimit => pacer.FramesPerSecond;
+
+        /// <summary>
+        ///     Whether the game is currently running on a Wayland session.
+        /// </summary>
+        public bool IsWaylandSession =>
+            DisplayInfo.IsWayland ||
+            (OperatingSystem.IsLinux() &&
+             string.IsNullOrEmpty(DisplayInfo.VideoDriver) &&
+             game.PreferWaylandRequested &&
+             !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")));
+
+        /// <summary>
+        ///     Whether software frame pacing is currently using non-blocking draw suppression
+        ///     so Update (UPS) runs uncapped while Draw (FPS) is paced.
+        /// </summary>
+        public bool IsUncappedUpdatesActive
+        {
+            get
+            {
+                if (EffectiveFpsLimit <= 0)
+                    return false;
+
+                if (UncappedUpdates.HasValue)
+                    return UncappedUpdates.Value;
+
+                return Mode == FrameSyncMode.Vrr && IsWaylandSession;
+            }
+        }
 
         /// <summary>
         ///     Whether VRR mode is currently active.
@@ -159,12 +194,26 @@ namespace Wobble.Timing
         }
 
         /// <summary>
-        ///     Waits for the next paced frame slot if the active mode uses frame pacing.
+        ///     Checks whether the current tick should skip drawing so Update (UPS) can remain uncapped
+        ///     while Draw (FPS) stays paced to <see cref="EffectiveFpsLimit"/>.
+        /// </summary>
+        /// <returns>True when <see cref="Game.SuppressDraw"/> should be called for this tick.</returns>
+        public bool ShouldSuppressDraw()
+        {
+            if (disposed || !IsUncappedUpdatesActive)
+                return false;
+
+            return !pacer.TryConsumeFrameSlot();
+        }
+
+        /// <summary>
+        ///     Waits for the next paced frame slot if the active mode uses blocking frame pacing.
+        ///     Returns immediately when uncapped or when non-blocking draw pacing (<see cref="IsUncappedUpdatesActive"/>) is active.
         ///     Called at the end of <see cref="WobbleGame.EndDraw"/> right after buffer presentation.
         /// </summary>
         public void WaitForNextFrame()
         {
-            if (disposed)
+            if (disposed || IsUncappedUpdatesActive)
                 return;
 
             pacer.WaitForNextFrame();
@@ -261,13 +310,31 @@ namespace Wobble.Timing
         }
 
         /// <summary>
+        ///     Controls whether paced modes decouple Update (UPS) from Draw (FPS) via non-blocking draw suppression.
+        ///     Pass <c>null</c> for automatic behavior (enabled on Wayland in VRR mode).
+        /// </summary>
+        /// <param name="enabled"></param>
+        public void SetUncappedUpdates(bool? enabled)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+
+            if (UncappedUpdates == enabled)
+                return;
+
+            UncappedUpdates = enabled;
+            hasExplicitConfiguration = true;
+            pacer.Reset();
+            Apply();
+        }
+
+        /// <summary>
         ///     Captures a snapshot of the current synchronization settings for later restoration.
         /// </summary>
         /// <returns></returns>
         public FrameSyncState CaptureState()
         {
             SyncUnconfiguredModeFromGraphics();
-            return new FrameSyncState(Mode, CustomFpsLimit, VrrHeadroomHz, UseWaylandVsync);
+            return new FrameSyncState(Mode, CustomFpsLimit, VrrHeadroomHz, UseWaylandVsync, UncappedUpdates);
         }
 
         /// <summary>
@@ -282,6 +349,7 @@ namespace Wobble.Timing
             CustomFpsLimit = Math.Max(0, state.CustomFpsLimit);
             VrrHeadroomHz = Math.Max(0, state.VrrHeadroomHz);
             UseWaylandVsync = state.UseWaylandVsync;
+            UncappedUpdates = state.UncappedUpdates;
             hasExplicitConfiguration = true;
             Apply();
         }
@@ -326,7 +394,9 @@ namespace Wobble.Timing
                 return;
 
             // Mirror the game's existing VSync choice without mutating it before the caller opts in.
-            Mode = game.Graphics.SynchronizeWithVerticalRetrace ? FrameSyncMode.Vsync : FrameSyncMode.Unlimited;
+            Mode = game.WaylandVsync || game.Graphics.SynchronizeWithVerticalRetrace
+                ? FrameSyncMode.Vsync
+                : FrameSyncMode.Unlimited;
         }
 
         private void Apply()
@@ -335,7 +405,7 @@ namespace Wobble.Timing
             if (!DisplayInfo.IsValid)
                 RefreshDisplayInfo(force: true);
 
-            var wantWaylandVsync = Mode == FrameSyncMode.Vsync && UseWaylandVsync && DisplayInfo.IsWayland;
+            var wantWaylandVsync = Mode == FrameSyncMode.Vsync && UseWaylandVsync && IsWaylandSession;
             var wantVsync = IsVsyncEnabled && !wantWaylandVsync;
 
             // MonoGame's fixed timestep sleeps coarsely at 60 Hz, which conflicts with VRR and custom pacing.

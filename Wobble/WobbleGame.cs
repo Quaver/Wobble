@@ -58,6 +58,11 @@ namespace Wobble
         public GraphicsDeviceManager Graphics { get; }
 
         /// <summary>
+        ///     Whether this game instance requested the Wayland video driver on Linux.
+        /// </summary>
+        public bool PreferWaylandRequested { get; }
+
+        /// <summary>
         ///     Manages display refresh rate detection, VSync, and VRR frame pacing.
         /// </summary>
         public FrameSyncManager FrameSync { get; }
@@ -196,6 +201,7 @@ namespace Wobble
         /// </summary>
         protected WobbleGame(bool preferWayland = false) : base(preferWayland)
         {
+            PreferWaylandRequested = preferWayland;
             Directory.SetCurrentDirectory(WorkingDirectory);
             Environment.CurrentDirectory = WorkingDirectory;
             NativeAssemblies.Copy();
@@ -414,6 +420,9 @@ namespace Wobble
             PerformanceStats.RecordUpdateTimings(inputUpdateMs, screenUpdateMs, globalUiUpdateMs, audioLogUpdateMs,
                 ElapsedMilliseconds(updateStartedTimestamp));
 #endif
+
+            if (AutoPaceInEndDraw && FrameSync.ShouldSuppressDraw())
+                SuppressDraw();
 
             base.Update(gameTime);
         }
