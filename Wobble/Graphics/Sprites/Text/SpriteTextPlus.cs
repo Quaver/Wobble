@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using Microsoft.Xna.Framework;
+using Wobble.Window;
 
 namespace Wobble.Graphics.Sprites.Text
 {
@@ -200,15 +200,12 @@ namespace Wobble.Graphics.Sprites.Text
 
         public override void Update(GameTime gameTime)
         {
-            if (IsCached)
-            {
-                var renderScale = SpriteTextPlusLine.GetRenderScale();
+            var renderScale = SpriteTextPlusLine.GetRenderScale();
 
-                if (Math.Abs(_renderScale - renderScale) > float.Epsilon)
-                {
-                    _renderScale = renderScale;
-                    RefreshText();
-                }
+            if (Math.Abs(_renderScale - renderScale) > float.Epsilon)
+            {
+                _renderScale = renderScale;
+                RefreshText();
             }
 
             base.Update(gameTime);
@@ -344,17 +341,33 @@ namespace Wobble.Graphics.Sprites.Text
 
         public override void DrawToSpriteBatch()
         {
-            if (IsCached || !Visible)
+            if (IsCached || !Visible || string.IsNullOrEmpty(Text))
                 return;
 
 #if DEBUG
             global::Wobble.Graphics.UI.Debugging.PerformanceStats.RecordSpriteTextPlusDraw(false);
 #endif
 
-            SetSize();
-            var drawPosition = AbsolutePosition;
-            drawPosition.Y += _verticalDrawOffset * AbsoluteScale.Y;
-            Font.Store.DrawText(GameBase.Game.SpriteBatch, Text, drawPosition, _tint * Alpha, scale: AbsoluteScale);
+            var renderScale = _renderScale > 0 ? _renderScale : SpriteTextPlusLine.GetRenderScale();
+            Font.FontSize = FontSize * renderScale;
+
+            var x = ScreenRectangle.X;
+            var y = ScreenRectangle.Y + _verticalDrawOffset * AbsoluteScale.Y;
+
+            if (Rotation == 0)
+            {
+                var scaleX = WindowManager.ScreenScale.X;
+                var scaleY = WindowManager.ScreenScale.Y;
+
+                if (scaleX > 0 && scaleY > 0)
+                {
+                    x = (int) (x * scaleX) / scaleX;
+                    y = (int) (y * scaleY) / scaleY;
+                }
+            }
+
+            Font.Store.DrawText(GameBase.Game.SpriteBatch, Text, new Vector2(x, y), _tint * Alpha,
+                scale: AbsoluteScale / renderScale);
         }
 
         public override void Destroy()
@@ -371,13 +384,20 @@ namespace Wobble.Graphics.Sprites.Text
 
         private void SetSize()
         {
-            Font.FontSize = FontSize;
+            var renderScale = SpriteTextPlusLine.GetRenderScale();
+            _renderScale = renderScale;
+            Font.FontSize = FontSize * renderScale;
+
             var (x, y) = Font.Store.MeasureString(Text);
-            SpriteTextPlusLineRaw.GetVerticalLayout(Font, out var layoutHeight, out _verticalDrawOffset,
+            SpriteTextPlusLineRaw.GetVerticalLayout(Font, out var layoutHeight, out var drawOffset,
                 out var capHeight);
-            CapHeight = capHeight;
-            CapTopOffset = (layoutHeight - capHeight) / 2f;
-            Size = new ScalableVector2(x, Math.Max(y, layoutHeight));
+
+            _verticalDrawOffset = drawOffset / renderScale;
+            var logicalLayoutHeight = layoutHeight / renderScale;
+            CapHeight = capHeight / renderScale;
+            CapTopOffset = (logicalLayoutHeight - CapHeight) / 2f;
+            Size = new ScalableVector2((float) Math.Ceiling(x) / renderScale,
+                Math.Max((float) Math.Ceiling(y) / renderScale, logicalLayoutHeight));
         }
 
         /// <summary>

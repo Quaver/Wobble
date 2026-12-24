@@ -20,10 +20,21 @@ namespace Wobble.Graphics
 
         public HorizontalClippingContainer() => UsePreviousSpriteBatchOptions = true;
 
+        /// <summary>
+        ///     Allows subclasses to bypass scissor batch breaks when their children already fit within bounds.
+        /// </summary>
+        protected virtual bool ShouldClip() => true;
+
         public override void Draw(GameTime gameTime)
         {
             if (!Visible || ScreenRectangle.Width <= 0 || ScreenRectangle.Height <= 0)
                 return;
+
+            if (!ShouldClip())
+            {
+                base.Draw(gameTime);
+                return;
+            }
 
             var game = GameBase.Game;
             var graphicsDevice = game?.GraphicsDevice;
@@ -31,11 +42,7 @@ namespace Wobble.Graphics
                 return;
 
             var viewport = graphicsDevice.Viewport;
-            var left = (int)Math.Floor(ScreenRectangle.Left * WindowManager.ScreenScale.X);
-            var top = (int)Math.Floor(ScreenRectangle.Top * WindowManager.ScreenScale.Y);
-            var right = (int)Math.Ceiling(ScreenRectangle.Right * WindowManager.ScreenScale.X);
-            var bottom = (int)Math.Ceiling(ScreenRectangle.Bottom * WindowManager.ScreenScale.Y);
-            var scissorRectangle = new Rectangle(left, top, right - left, bottom - top);
+            var scissorRectangle = SpriteBatchOptions.ToBackBufferRectangle(ScreenRectangle);
 
             scissorRectangle = Rectangle.Intersect(scissorRectangle, viewport.Bounds);
             if (scissorRectangle.Width <= 0 || scissorRectangle.Height <= 0)

@@ -34,12 +34,21 @@ namespace Wobble.Graphics.Shaders
         public static Texture2D Get(float width, float height, RoundedRectCornerRadii radii,
             bool antiAliased = true)
         {
+            var key = BuildKey(width, height, radii, antiAliased);
+
             if (Thread.CurrentThread.ManagedThreadId == GameBase.Game.MainThreadId)
             {
                 lock (SyncRoot)
-                    return GetCached(width, height, radii, antiAliased);
+                    return GetOrCreateOnMainThread(key, null);
             }
-            
+
+            lock (SyncRoot)
+            {
+                if (TryGetCached(key, out var cached))
+                    return cached;
+            }
+
+            var pixels = CreatePixels(key.Width, key.Height, key.Radii, key.AntiAliased);
             Texture2D result = null;
 
             using var completed = new ManualResetEventSlim(false);
@@ -49,7 +58,7 @@ namespace Wobble.Graphics.Shaders
                 try
                 {
                     lock (SyncRoot)
-                        result = GetCached(width, height, radii, antiAliased);
+                        result = GetOrCreateOnMainThread(key, pixels);
                 }
                 finally
                 {
@@ -61,7 +70,7 @@ namespace Wobble.Graphics.Shaders
             return result;
         }
 
-        private static Texture2D GetCached(float width, float height, RoundedRectCornerRadii radii,
+        private static TextureKey BuildKey(float width, float height, RoundedRectCornerRadii radii,
             bool antiAliased)
         {
             var safeWidth = NormalizeDimension(width);
@@ -89,13 +98,26 @@ namespace Wobble.Graphics.Shaders
                 BucketRadius(normalizedRadii.TopRight * combinedScale),
                 BucketRadius(normalizedRadii.BottomRight * combinedScale),
                 BucketRadius(normalizedRadii.BottomLeft * combinedScale));
-            var key = new TextureKey(textureWidth, textureHeight, scaledRadii, antiAliased);
+            return new TextureKey(textureWidth, textureHeight, scaledRadii, antiAliased);
+        }
 
+        private static bool TryGetCached(TextureKey key, out Texture2D texture)
+        {
             if (Textures.TryGetValue(key, out var reference) &&
-                reference.TryGetTarget(out var texture) && !texture.IsDisposed)
+                reference.TryGetTarget(out texture) && !texture.IsDisposed)
+                return true;
+
+            texture = null;
+            return false;
+        }
+
+        private static Texture2D GetOrCreateOnMainThread(TextureKey key, Color[] precomputedPixels)
+        {
+            if (TryGetCached(key, out var texture))
                 return texture;
 
-            texture = Create(textureWidth, textureHeight, scaledRadii, antiAliased);
+            var pixels = precomputedPixels ?? CreatePixels(key.Width, key.Height, key.Radii, key.AntiAliased);
+            texture = CreateTexture(key.Width, key.Height, pixels);
             Textures[key] = new WeakReference<Texture2D>(texture);
 
             if (++TexturesCreatedSinceCleanup >= CleanupInterval)
@@ -141,10 +163,9 @@ namespace Wobble.Graphics.Shaders
                 Textures.Remove(key);
         }
 
-        private static Texture2D Create(int width, int height, RoundedRectCornerRadii radii,
+        private static Color[] CreatePixels(int width, int height, RoundedRectCornerRadii radii,
             bool antiAliased)
         {
-            var texture = new Texture2D(GameBase.Game.GraphicsDevice, width, height, false, SurfaceFormat.Color);
             var pixels = new Color[width * height];
             var halfWidth = width / 2f;
             var halfHeight = height / 2f;
@@ -172,6 +193,12 @@ namespace Wobble.Graphics.Shaders
                 }
             }
 
+            return pixels;
+        }
+
+        private static Texture2D CreateTexture(int width, int height, Color[] pixels)
+        {
+            var texture = new Texture2D(GameBase.Game.GraphicsDevice, width, height, false, SurfaceFormat.Color);
             texture.SetData(pixels);
             return texture;
         }
@@ -184,13 +211,13 @@ namespace Wobble.Graphics.Shaders
 
         private readonly struct TextureKey : IEquatable<TextureKey>
         {
-            private int Width { get; }
+            public int Width { get; }
 
-            private int Height { get; }
+            public int Height { get; }
 
-            private RoundedRectCornerRadii Radii { get; }
+            public RoundedRectCornerRadii Radii { get; }
 
-            private bool AntiAliased { get; }
+            public bool AntiAliased { get; }
 
             public TextureKey(int width, int height, RoundedRectCornerRadii radii, bool antiAliased)
             {

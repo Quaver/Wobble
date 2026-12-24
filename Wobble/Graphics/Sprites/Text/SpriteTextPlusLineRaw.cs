@@ -106,26 +106,7 @@ namespace Wobble.Graphics.Sprites.Text
         }
 
         internal static void GetVerticalLayout(WobbleFontStore font, out float layoutHeight,
-            out float drawOffset, out float capHeight)
-        {
-            // "H" measures cap height; "Hgj" adds descenders so every string shares centered bounds and a stable baseline.
-            var capBounds = font.Store.TextBounds("H", Vector2.Zero);
-            capHeight = capBounds.Y2 - capBounds.Y;
-
-            if (capHeight <= 0)
-            {
-                layoutHeight = font.Store.LineHeight;
-                drawOffset = 0;
-                capHeight = layoutHeight;
-                return;
-            }
-
-            var fullBounds = font.Store.TextBounds("Hgj", Vector2.Zero);
-            var fullHeight = fullBounds.Y2 - fullBounds.Y;
-            var extensionHeight = Math.Max(0, fullHeight - capHeight);
-
-            layoutHeight = Math.Max(font.Store.LineHeight, capHeight + extensionHeight * 2f);
-            drawOffset = (layoutHeight - capHeight) / 2f - capBounds.Y;
-        }
+            out float drawOffset, out float capHeight) =>
+            font.GetVerticalLayout(out layoutHeight, out drawOffset, out capHeight);
     }
 }

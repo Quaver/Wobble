@@ -24,9 +24,9 @@ namespace Wobble.Graphics.Sprites.Text
         /// </summary>
         public double StartDelayMilliseconds { get; set; } = EndpointWaitTime;
 
-        public MarqueeSpriteText(WobbleFontStore font, string text, int fontSize, float width)
+        public MarqueeSpriteText(WobbleFontStore font, string text, int fontSize, float width, bool cacheText = true)
         {
-            TextSprite = new SpriteTextPlus(font, text, fontSize)
+            TextSprite = new SpriteTextPlus(font, text, fontSize, cache: cacheText)
             {
                 Alignment = Alignment.MidLeft,
                 UsePreviousSpriteBatchOptions = true
@@ -35,6 +35,8 @@ namespace Wobble.Graphics.Sprites.Text
             Size = new ScalableVector2(width, TextSprite.Height + VerticalPadding);
             TextSprite.Parent = this;
         }
+
+        protected override bool ShouldClip() => TextSprite.Width > Width || _scrollX != 0f;
 
         public override void Update(GameTime gameTime)
         {
