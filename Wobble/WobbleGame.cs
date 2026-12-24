@@ -125,6 +125,11 @@ namespace Wobble
         /// </summary>
         private readonly Sprite alphaOneSprite;
 
+        /// <summary>
+        ///     Accumulates milliseconds between Discord RPC callback polls so high UPS does not spam IPC.
+        /// </summary>
+        private double discordInvokeAccumulatorMs;
+
 #if DEBUG
         private DebugOverlay DebugOverlay { get; set; }
 
@@ -410,8 +415,14 @@ namespace Wobble
             phaseStartedTimestamp = Stopwatch.GetTimestamp();
 #endif
 
-            // Keep the RPC client up-to-date.
-            DiscordManager.Client?.Invoke();
+            // Keep the RPC client up-to-date without hammering IPC at thousands of UPS.
+            discordInvokeAccumulatorMs += TimeSinceLastFrame;
+            if (discordInvokeAccumulatorMs >= 16)
+            {
+                discordInvokeAccumulatorMs = 0;
+                DiscordManager.Client?.Invoke();
+            }
+
             LogManager.Update(gameTime);
             Logger.Update();
 

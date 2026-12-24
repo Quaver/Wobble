@@ -119,6 +119,11 @@ namespace Wobble.Graphics.Sprites
         /// </summary>
         private Color _tint = Color.White;
         public Color _color = Color.White;
+        private bool _hasFadeColor;
+        private Color _lastFadeTint;
+        private float _fadeR;
+        private float _fadeG;
+        private float _fadeB;
         public virtual Color Tint
         {
             get => _tint;
@@ -322,11 +327,48 @@ namespace Wobble.Graphics.Sprites
         /// <param name="scale"></param>
         public virtual void FadeToColor(Color color, double dt, float scale)
         {
-            var r = MathHelper.Lerp(Tint.R, color.R, (float)Math.Min(dt / scale, 1));
-            var g = MathHelper.Lerp(Tint.G, color.G, (float)Math.Min(dt / scale, 1));
-            var b = MathHelper.Lerp(Tint.B, color.B, (float)Math.Min(dt / scale, 1));
+            if (!_hasFadeColor || Tint != _lastFadeTint)
+            {
+                _fadeR = Tint.R;
+                _fadeG = Tint.G;
+                _fadeB = Tint.B;
+            }
 
-            Tint = new Color((int)r, (int)g, (int)b);
+            if (scale <= 0)
+            {
+                _fadeR = color.R;
+                _fadeG = color.G;
+                _fadeB = color.B;
+            }
+            else if (dt > 0)
+            {
+                // Use continuous exponential smoothing on floating-point RGB channels so
+                // high update rates (small dt) never stall from 8-bit integer truncation.
+                var factor = (float)(1.0 - Math.Exp(-dt / scale));
+                _fadeR = MathHelper.Lerp(_fadeR, color.R, factor);
+                _fadeG = MathHelper.Lerp(_fadeG, color.G, factor);
+                _fadeB = MathHelper.Lerp(_fadeB, color.B, factor);
+
+                if (Math.Abs(_fadeR - color.R) < 0.5f)
+                    _fadeR = color.R;
+
+                if (Math.Abs(_fadeG - color.G) < 0.5f)
+                    _fadeG = color.G;
+
+                if (Math.Abs(_fadeB - color.B) < 0.5f)
+                    _fadeB = color.B;
+            }
+
+            var nextTint = new Color(
+                Math.Clamp((int)Math.Round(_fadeR), 0, 255),
+                Math.Clamp((int)Math.Round(_fadeG), 0, 255),
+                Math.Clamp((int)Math.Round(_fadeB), 0, 255));
+
+            _lastFadeTint = nextTint;
+            _hasFadeColor = true;
+
+            if (nextTint != Tint)
+                Tint = nextTint;
         }
 
         /// <summary>

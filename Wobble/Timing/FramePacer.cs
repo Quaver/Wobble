@@ -13,11 +13,15 @@ namespace Wobble.Timing
         private const double WindowsSpinLeadMs = 0.75;
         private const double PortableSleepThresholdMs = 2.5;
         private const double PortableSleepMarginMs = 2.0;
+        private const double MaxNonBlockingAlignMs = 1.5;
+        private const double MaxTrackedUpdateTickMs = 5.0;
 
         private WindowsFrameTimer timer = WindowsFrameTimer.TryCreate();
         private long epoch;
         private long nextFrame;
         private long lastFrameTimestamp;
+        private long lastSlotCheckTimestamp;
+        private double smoothedTickTicks;
         private bool disposed;
 
         /// <summary>
@@ -92,13 +96,15 @@ namespace Wobble.Timing
             var now = Stopwatch.GetTimestamp();
             epoch = now;
             lastFrameTimestamp = now;
+            lastSlotCheckTimestamp = 0;
+            smoothedTickTicks = 0;
             nextFrame = 1;
         }
 
         /// <summary>
         ///     Non-blocking check that consumes the next scheduled frame slot if its deadline has arrived.
-        ///     Returns true when the caller should render/present now (or when the limit is 0),
-        ///     and false when it is too early so updates can continue uncapped.
+        ///     When the deadline is closer than one smoothed update tick (capped at 1.5 ms), aligns cleanly
+        ///     onto the deadline to eliminate Draw phase jitter while keeping Update (UPS) uncapped.
         /// </summary>
         /// <returns></returns>
         public bool TryConsumeFrameSlot()
@@ -111,10 +117,42 @@ namespace Wobble.Timing
             var deadline = epoch + (long)Math.Ceiling(nextFrame * (Stopwatch.Frequency / TargetFramesPerSecond));
             var now = Stopwatch.GetTimestamp();
 
-            if (now < deadline)
-                return false;
+            // Track steady-state Update tick duration (ignoring long pauses or Draw frames).
+            if (lastSlotCheckTimestamp != 0)
+            {
+                var tickDelta = now - lastSlotCheckTimestamp;
+                var maxTrackedTicks = MaxTrackedUpdateTickMs * Stopwatch.Frequency / 1000.0;
+
+                if (tickDelta > 0 && tickDelta <= maxTrackedTicks)
+                    smoothedTickTicks = smoothedTickTicks == 0
+                        ? tickDelta
+                        : smoothedTickTicks * 0.85 + tickDelta * 0.15;
+            }
+
+            var remaining = deadline - now;
+
+            if (remaining > 0)
+            {
+                var maxAlignTicks = MaxNonBlockingAlignMs * Stopwatch.Frequency / 1000.0;
+                var alignWindow = Math.Min(maxAlignTicks, smoothedTickTicks);
+
+                if (remaining > alignWindow)
+                {
+                    lastSlotCheckTimestamp = now;
+                    return false;
+                }
+
+                // Another full Update tick would overshoot the deadline; spin the final sub-millisecond
+                // tail so presentation lands smoothly on the exact monotonic frame slot.
+                while (now < deadline)
+                {
+                    Thread.SpinWait(20);
+                    now = Stopwatch.GetTimestamp();
+                }
+            }
 
             lastFrameTimestamp = now;
+            lastSlotCheckTimestamp = 0;
 
             // Discard slots lost to slow frames or scheduling delays so we never burst to catch up.
             var elapsedSlots = (long)Math.Floor((now - epoch) * (TargetFramesPerSecond / Stopwatch.Frequency));
