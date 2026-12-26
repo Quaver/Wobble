@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Wobble.Window;
@@ -80,12 +81,13 @@ namespace Wobble.Graphics.UI.Debugging
         private static GraphicsMetrics graphicsMetricsAtDrawStart;
         private static int spriteBatchBeginsThisFrame;
         private static int spriteBatchEndsThisFrame;
+        private static long lastDrawTimestamp;
 
         public static void BeginUpdate(GameTime gameTime)
         {
-            FrameTimeMs = gameTime.ElapsedGameTime.TotalMilliseconds;
+            var updateDeltaMs = gameTime.ElapsedGameTime.TotalMilliseconds;
             updateCounter++;
-            elapsedSampleMs += FrameTimeMs;
+            elapsedSampleMs += updateDeltaMs;
 
             if (elapsedSampleMs < 1000)
                 return;
@@ -157,6 +159,11 @@ namespace Wobble.Graphics.UI.Debugging
         public static void RecordDrawTimings(double scheduledRenderTargetDrawMs, double screenDrawMs, double globalUiDrawMs,
             double overlayDrawMs, double gameDrawMs, double drawMs, int drawnDrawableCount)
         {
+            var now = Stopwatch.GetTimestamp();
+            if (lastDrawTimestamp != 0)
+                FrameTimeMs = Stopwatch.GetElapsedTime(lastDrawTimestamp, now).TotalMilliseconds;
+            lastDrawTimestamp = now;
+
             ScheduledRenderTargetDrawTimeMs = scheduledRenderTargetDrawMs;
             ScreenDrawTimeMs = screenDrawMs;
             GlobalUiDrawTimeMs = globalUiDrawMs;

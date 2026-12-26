@@ -94,7 +94,13 @@ namespace Wobble.Graphics.UI
         public override void Update(GameTime gameTime)
         {
             var dt = gameTime.ElapsedGameTime.TotalMilliseconds;
-            ActiveBar.Width = MathHelper.Lerp((float)(Width * (Percentage / 100f)), ActiveBar.Width, (float)Math.Min(dt / 30, 1));
+            var targetWidth = (float)(Width * (Percentage / 100f));
+
+            if (dt > 0)
+            {
+                var factor = (float)(1.0 - Math.Exp(-dt / 30.0));
+                ActiveBar.Width = MathHelper.Lerp(ActiveBar.Width, targetWidth, factor);
+            }
 
             base.Update(gameTime);
         }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net.Mime;
 using System.Runtime.InteropServices;
@@ -256,12 +257,22 @@ namespace Wobble.Graphics.ImGUI
             LoadedTextures.Remove(textureId);
         }
 
+        private long _lastLayoutTimestamp;
+
         /// <summary>
         ///     Sets up ImGui for a new frame, should be called at frame start
         /// </summary>
         public void BeforeLayout(GameTime gameTime)
         {
-            ImGui.GetIO().DeltaTime = (float)gameTime.ElapsedGameTime.TotalSeconds;
+            var now = Stopwatch.GetTimestamp();
+            var deltaSeconds = _lastLayoutTimestamp == 0
+                ? 1f / 60f
+                : (float)Stopwatch.GetElapsedTime(_lastLayoutTimestamp, now).TotalSeconds;
+            _lastLayoutTimestamp = now;
+
+            // Dear ImGui requires DeltaTime > 0; measuring Draw-to-Draw elapsed time keeps ImGui timers
+            // accurate even when Update (UPS) runs decoupled from Draw (FPS).
+            ImGui.GetIO().DeltaTime = Math.Clamp(deltaSeconds, 1f / 10000f, 0.25f);
 
             UpdateInput(gameTime);
 
