@@ -509,8 +509,9 @@ namespace Wobble.Graphics.UI.Form
             if (end <= 0)
                 return 0;
 
-            InputText.Font.FontSize = InputText.FontSize;
-            return InputText.Font.Store.MeasureString(RawText.Substring(0, end)).X;
+            var scale = SpriteTextPlusLine.GetRenderScale();
+            InputText.Font.FontSize = InputText.FontSize * scale;
+            return InputText.Font.Store.MeasureString(RawText.Substring(0, end)).X / scale;
         }
 
         protected virtual (int caretPosition, int textElementStart) GetMouseTextPosition()
@@ -957,11 +958,13 @@ namespace Wobble.Graphics.UI.Form
                 return;
             }
 
-            var substring = RawText.Substring(0, CursorPosition);
-            InputText.Font.FontSize = InputText.FontSize;
-            var x = InputText.Font.Store.MeasureString(substring).X;
+            if (CursorPosition == RawText.Length)
+            {
+                Cursor.X = InputText.X + InputText.Width;
+                return;
+            }
 
-            Cursor.X = x + InputText.X;
+            Cursor.X = MeasureTextWidth(CursorPosition) + InputText.X;
         }
 
         /// <summary>
