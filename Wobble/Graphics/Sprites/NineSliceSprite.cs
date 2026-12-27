@@ -1,6 +1,7 @@
 using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using MonoGame.Extended;
 
 namespace Wobble.Graphics.Sprites
 {
@@ -81,42 +82,39 @@ namespace Wobble.Graphics.Sprites
             if (!Visible)
                 return;
 
-            // Derive the size from the rounded outer edges instead of truncating the position and size independently
-            // With a scaled parent, not doing this can leave the a pixel on the right or bottom uncovered
-            var x0 = (int)Math.Floor(ScreenRectangle.Left);
-            var y0 = (int)Math.Floor(ScreenRectangle.Top);
-            var x3 = (int)Math.Ceiling(ScreenRectangle.Right);
-            var y3 = (int)Math.Ceiling(ScreenRectangle.Bottom);
-            var width = Math.Max(0, x3 - x0);
-            var height = Math.Max(0, y3 - y0);
-            var leftWidth = Math.Min(Math.Max(0, _margins.Left), width);
-            var rightWidth = Math.Min(Math.Max(0, _margins.Right), width - leftWidth);
-            var centerWidth = width - leftWidth - rightWidth;
-            var topHeight = Math.Min(Math.Max(0, _margins.Top), height);
-            var bottomHeight = Math.Min(Math.Max(0, _margins.Bottom), height - topHeight);
-            var centerHeight = height - topHeight - bottomHeight;
-
+            // Draw slices using the floating-point ScreenRectangle so NineSliceSprite edges match Sprite.DrawToSpriteBatch
+            // instead of expanding outward to integer Floor/Ceiling bounds (which causes a 1px overhang against adjacent Sprites).
+            var x0 = ScreenRectangle.Left;
+            var y0 = ScreenRectangle.Top;
+            var width = Math.Max(0f, ScreenRectangle.Width);
+            var height = Math.Max(0f, ScreenRectangle.Height);
+            var leftWidth = Math.Min(Math.Max(0f, _margins.Left), width);
+            var rightWidth = Math.Min(Math.Max(0f, _margins.Right), width - leftWidth);
+            var topHeight = Math.Min(Math.Max(0f, _margins.Top), height);
+            var bottomHeight = Math.Min(Math.Max(0f, _margins.Bottom), height - topHeight);
             var x1 = x0 + leftWidth;
-            var x2 = x1 + centerWidth;
+            var x2 = x0 + width - rightWidth;
+            var centerWidth = Math.Max(0f, x2 - x1);
             var y1 = y0 + topHeight;
-            var y2 = y1 + centerHeight;
+            var y2 = y0 + height - bottomHeight;
+            var centerHeight = Math.Max(0f, y2 - y1);
             var spriteBatch = GameBase.Game.SpriteBatch;
 
-            DrawSlice(spriteBatch, new Rectangle(x0, y0, leftWidth, topHeight), _srcTopLeft);
-            DrawSlice(spriteBatch, new Rectangle(x1, y0, centerWidth, topHeight), _srcTopCenter);
-            DrawSlice(spriteBatch, new Rectangle(x2, y0, rightWidth, topHeight), _srcTopRight);
-            DrawSlice(spriteBatch, new Rectangle(x0, y1, leftWidth, centerHeight), _srcMiddleLeft);
-            DrawSlice(spriteBatch, new Rectangle(x1, y1, centerWidth, centerHeight), _srcMiddleCenter);
-            DrawSlice(spriteBatch, new Rectangle(x2, y1, rightWidth, centerHeight), _srcMiddleRight);
-            DrawSlice(spriteBatch, new Rectangle(x0, y2, leftWidth, bottomHeight), _srcBottomLeft);
-            DrawSlice(spriteBatch, new Rectangle(x1, y2, centerWidth, bottomHeight), _srcBottomCenter);
-            DrawSlice(spriteBatch, new Rectangle(x2, y2, rightWidth, bottomHeight), _srcBottomRight);
+            DrawSlice(spriteBatch, new RectangleF(x0, y0, leftWidth, topHeight), _srcTopLeft);
+            DrawSlice(spriteBatch, new RectangleF(x1, y0, centerWidth, topHeight), _srcTopCenter);
+            DrawSlice(spriteBatch, new RectangleF(x2, y0, rightWidth, topHeight), _srcTopRight);
+            DrawSlice(spriteBatch, new RectangleF(x0, y1, leftWidth, centerHeight), _srcMiddleLeft);
+            DrawSlice(spriteBatch, new RectangleF(x1, y1, centerWidth, centerHeight), _srcMiddleCenter);
+            DrawSlice(spriteBatch, new RectangleF(x2, y1, rightWidth, centerHeight), _srcMiddleRight);
+            DrawSlice(spriteBatch, new RectangleF(x0, y2, leftWidth, bottomHeight), _srcBottomLeft);
+            DrawSlice(spriteBatch, new RectangleF(x1, y2, centerWidth, bottomHeight), _srcBottomCenter);
+            DrawSlice(spriteBatch, new RectangleF(x2, y2, rightWidth, bottomHeight), _srcBottomRight);
         }
 
-        private void DrawSlice(SpriteBatch spriteBatch, Rectangle destination, Rectangle source)
+        private void DrawSlice(SpriteBatch spriteBatch, RectangleF destination, Rectangle source)
         {
             if (destination.Width > 0 && destination.Height > 0 && source.Width > 0 && source.Height > 0)
-                spriteBatch.Draw(Image, destination, source, _color);
+                spriteBatch.Draw(Image, destination, source, _color, 0f, Vector2.Zero, SpriteEffects.None, 0f);
         }
 
         private void RecalculateSourceRectangles()
