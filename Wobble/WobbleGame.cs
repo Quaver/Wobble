@@ -39,9 +39,11 @@ namespace Wobble
         static readonly Predicate<SpriteBatch> _beginCalled;
 
         /// <summary>
-        ///     The current working directory of the executable.
+        ///     The current working directory of the game (data/config root).
+        ///     Always matches <see cref="AppDomain.CurrentDomain.BaseDirectory"/> except when
+        ///     overridden by QUAVER_INSTALL_DIR or running inside a macOS .app bundle.
         /// </summary>
-        public static string WorkingDirectory => AppDomain.CurrentDomain.BaseDirectory;
+        public static string WorkingDirectory { get; } = Logger.ResolveWorkingDirectory();
 
         /// <summary>
         ///     Device period to pass to AudioManager.Initialize().

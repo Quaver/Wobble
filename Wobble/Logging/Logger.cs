@@ -23,7 +23,38 @@ namespace Wobble.Logging
         /// <summary>
         ///     The folder which contains all the logs.
         /// </summary>
-        public static string LogsFolder => Path.Join(AppDomain.CurrentDomain.BaseDirectory, "Logs");
+        public static string LogsFolder => Path.Join(ResolveWorkingDirectory(), "Logs");
+
+        /// <summary>
+        ///     Resolves the game's working/data directory. Uses QUAVER_INSTALL_DIR when set,
+        ///     walks outside a macOS .app bundle when running from Contents/MacOS, and
+        ///     otherwise falls back to AppDomain.CurrentDomain.BaseDirectory.
+        /// </summary>
+        public static string ResolveWorkingDirectory()
+        {
+            var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+
+            var overrideDir = Environment.GetEnvironmentVariable("QUAVER_INSTALL_DIR");
+            if (!string.IsNullOrWhiteSpace(overrideDir) && Directory.Exists(overrideDir))
+                return EnsureTrailingSeparator(Path.GetFullPath(overrideDir));
+
+            if (OperatingSystem.IsMacOS())
+            {
+                var dir = new DirectoryInfo(Path.TrimEndingDirectorySeparator(baseDir));
+                if (dir.Name.Equals("MacOS", StringComparison.Ordinal) &&
+                    dir.Parent?.Name.Equals("Contents", StringComparison.Ordinal) == true &&
+                    dir.Parent.Parent?.Name.EndsWith(".app", StringComparison.OrdinalIgnoreCase) == true &&
+                    dir.Parent.Parent.Parent != null)
+                {
+                    return EnsureTrailingSeparator(dir.Parent.Parent.Parent.FullName);
+                }
+            }
+
+            return baseDir;
+        }
+
+        private static string EnsureTrailingSeparator(string path) =>
+            Path.EndsInDirectorySeparator(path) ? path : path + Path.DirectorySeparatorChar;
 
         /// <summary>
         ///     The minimum log level required to log messages.
