@@ -100,6 +100,12 @@ namespace Wobble.Graphics.Buttons
         private bool _antiAliasedEdges = true;
 
         /// <summary>
+        ///     Whether an icon button's label should collapse when not expanded by <see cref="AlwaysShowLabel"/>
+        ///     or <see cref="ExpandLabelOnHover"/>.
+        /// </summary>
+        public bool CollapsibleLabel { get; set; }
+
+        /// <summary>
         ///     Whether an icon button should expand to reveal its label while hovered.
         /// </summary>
         public bool ExpandLabelOnHover { get; set; }
@@ -149,6 +155,8 @@ namespace Wobble.Graphics.Buttons
         private Rectangle _srcTopLeft, _srcTopCenter, _srcTopRight;
         private Rectangle _srcMiddleLeft, _srcMiddleCenter, _srcMiddleRight;
         private Rectangle _srcBottomLeft, _srcBottomCenter, _srcBottomRight;
+
+        private bool UsesCollapsibleLabel => CollapsibleLabel || ExpandLabelOnHover || AlwaysShowLabel;
 
         private float CollapsedWidth { get; set; }
 
@@ -243,12 +251,14 @@ namespace Wobble.Graphics.Buttons
         {
             if (Icon != null && Label != null)
             {
-                if (ExpandLabelOnHover || AlwaysShowLabel)
+                if (UsesCollapsibleLabel)
                 {
                     if (!HoverExpansionInitialized)
                     {
                         CollapsedWidth = Width;
                         HoverExpansionInitialized = true;
+                        if (AlwaysShowLabel)
+                            HoverExpansionProgress = 1f;
                     }
 
                     ExpandedWidth = Math.Max(CollapsedWidth,
@@ -273,7 +283,7 @@ namespace Wobble.Graphics.Buttons
         /// </summary>
         public void RecalculateAutoSize()
         {
-            if (WidthMode == ButtonSizeMode.Auto && !ExpandLabelOnHover && !AlwaysShowLabel)
+            if (WidthMode == ButtonSizeMode.Auto && !UsesCollapsibleLabel)
             {
                 var contentWidth = (Icon?.Width ?? 0) + (Label?.Width ?? 0);
 
@@ -495,7 +505,7 @@ namespace Wobble.Graphics.Buttons
 
         private void UpdateHoverExpansion(GameTime gameTime)
         {
-            var target = IsHovered || AlwaysShowLabel ? 1f : 0f;
+            var target = (ExpandLabelOnHover && IsHovered) || AlwaysShowLabel ? 1f : 0f;
 
             if (Math.Abs(target - HoverExpansionProgress) < float.Epsilon)
                 return;

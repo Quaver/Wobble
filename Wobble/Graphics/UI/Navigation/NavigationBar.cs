@@ -151,6 +151,8 @@ namespace Wobble.Graphics.UI.Navigation
 
         public bool AntiAliasedEdges { get; set; } = true;
 
+        public bool CollapsibleLabel { get; set; }
+
         public bool ExpandLabelOnHover { get; set; }
 
         public bool AlwaysShowLabel { get; set; }
@@ -447,6 +449,7 @@ namespace Wobble.Graphics.UI.Navigation
                 CornerRadius = options.CornerRadius,
                 PerformHoverFade = options.PerformHoverFade,
                 AntiAliasedEdges = options.AntiAliasedEdges,
+                CollapsibleLabel = options.CollapsibleLabel,
                 ExpandLabelOnHover = options.ExpandLabelOnHover,
                 AlwaysShowLabel = options.AlwaysShowLabel,
                 HoverExpansionDuration = options.HoverExpansionDuration,
