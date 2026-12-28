@@ -38,9 +38,91 @@ namespace Wobble.Audio
         public static List<IAudioTrack> Tracks { get; private set; }
 
         /// <summary>
+        ///     The BASS device index that is currently initialized, or -1 when uninitialized.
+        /// </summary>
+        public static int InitializedDevice { get; private set; } = -1;
+
+        private static bool _defaultsCaptured;
+
+        private static int? DefaultDevicePeriod { get; set; }
+
+        private static int? DefaultDeviceBufferLength { get; set; }
+
+        private static bool InitializedWithDefaultDevice { get; set; }
+
+        private static int? InitializedDevicePeriod { get; set; }
+
+        private static int? InitializedDeviceBufferLength { get; set; }
+
+        private static bool InitializedDevicePeriodApplied { get; set; }
+
+        private static bool InitializedDeviceBufferLengthApplied { get; set; }
+
+        /// <summary>
         ///     Emitted when the output device is automatically changed.
         /// </summary>
         public static event Action<string> OutputDeviceChanged;
+
+        /// <summary>
+        ///     Resolves a configured output device name to its BASS device index (or -1 for default).
+        ///     Safe to call prior to <see cref="Initialize"/>.
+        /// </summary>
+        public static int ResolveDeviceIndex(string deviceName)
+        {
+            Bass.Configure(BassConfiguration.IncludeDefaultDevice, true);
+
+            if (string.IsNullOrEmpty(deviceName))
+                return -1;
+
+            for (var i = 1; i < Bass.DeviceCount; i++)
+            {
+                var info = Bass.GetDeviceInfo(i);
+                if (info.IsEnabled && info.Name == deviceName)
+                    return i;
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        ///     Returns true if BASS is already initialized with the exact requested device and buffer settings.
+        /// </summary>
+        public static bool IsInitializedWith(int device, int? devicePeriod, int? deviceBufferLength)
+        {
+            if (Tracks == null || InitializedDevice < 0)
+                return false;
+
+            var deviceMatches = device == -1
+                ? InitializedWithDefaultDevice
+                : device == InitializedDevice;
+
+            if (!deviceMatches)
+                return false;
+
+            var periodMatches = devicePeriod.HasValue
+                ? InitializedDevicePeriodApplied && InitializedDevicePeriod == devicePeriod.Value
+                : InitializedDevicePeriod == DefaultDevicePeriod;
+
+            var bufferMatches = deviceBufferLength.HasValue
+                ? InitializedDeviceBufferLengthApplied && InitializedDeviceBufferLength == deviceBufferLength.Value
+                : InitializedDeviceBufferLength == DefaultDeviceBufferLength;
+
+            return periodMatches && bufferMatches;
+        }
+
+        private static void CaptureDefaultConfig()
+        {
+            if (_defaultsCaptured)
+                return;
+
+            var defaultPeriod = Bass.GetConfig(BassConfiguration.DevicePeriod);
+            DefaultDevicePeriod = defaultPeriod >= 0 ? (int?) defaultPeriod : null;
+
+            var defaultBuffer = Bass.GetConfig(BassConfiguration.DeviceBufferLength);
+            DefaultDeviceBufferLength = defaultBuffer >= 0 ? (int?) defaultBuffer : null;
+
+            _defaultsCaptured = true;
+        }
 
         /// <summary>
         ///     Initializes BASS and throws an exception if it fails.
@@ -50,6 +132,7 @@ namespace Wobble.Audio
         public static void Initialize(int? devicePeriod, int? deviceBufferLength, int? device = -1)
         {
             Dispose();
+            CaptureDefaultConfig();
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
                 || RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
@@ -65,14 +148,19 @@ namespace Wobble.Audio
             // Follow system default audio source
             Bass.Configure(BassConfiguration.IncludeDefaultDevice, true);
 
-            if (devicePeriod.HasValue)
-                Bass.Configure(BassConfiguration.DevicePeriod, devicePeriod.Value);
-            if (deviceBufferLength.HasValue)
-                Bass.Configure(BassConfiguration.DeviceBufferLength, deviceBufferLength.Value);
+            var periodConfigured = !devicePeriod.HasValue ||
+                                   Bass.Configure(BassConfiguration.DevicePeriod, devicePeriod.Value);
+            var bufferConfigured = !deviceBufferLength.HasValue ||
+                                   Bass.Configure(BassConfiguration.DeviceBufferLength, deviceBufferLength.Value);
 
-            Logger.Debug($"BASS options: DevicePeriod = {Bass.GetConfig(BassConfiguration.DevicePeriod)}, DeviceBufferLength = {Bass.GetConfig(BassConfiguration.DeviceBufferLength)}", LogType.Runtime);
+            var appliedPeriod = Bass.GetConfig(BassConfiguration.DevicePeriod);
+            var appliedBuffer = Bass.GetConfig(BassConfiguration.DeviceBufferLength);
 
-            if (!Bass.Init(device.Value))
+            Logger.Debug($"BASS options: DevicePeriod = {appliedPeriod}, DeviceBufferLength = {appliedBuffer}", LogType.Runtime);
+
+            var requestedDevice = device ?? -1;
+
+            if (!Bass.Init(requestedDevice))
             {
                 var error = Bass.LastError;
                 Logger.Error($"BASS has failed to initialize (error code: {(int)error}, name: \"{error}\")", LogType.Runtime);
@@ -83,6 +171,12 @@ namespace Wobble.Audio
             var deviceInfo = Bass.Info;
             OutputLatency = deviceInfo.Latency;
             MinimumBufferLength = deviceInfo.MinBufferLength;
+            InitializedDevice = Bass.CurrentDevice;
+            InitializedWithDefaultDevice = requestedDevice == -1;
+            InitializedDevicePeriod = appliedPeriod >= 0 ? (int?) appliedPeriod : null;
+            InitializedDeviceBufferLength = appliedBuffer >= 0 ? (int?) appliedBuffer : null;
+            InitializedDevicePeriodApplied = periodConfigured && appliedPeriod >= 0;
+            InitializedDeviceBufferLengthApplied = bufferConfigured && appliedBuffer >= 0;
 
             Logger.Debug($"BASS version: {Bass.Version}", LogType.Runtime);
             Logger.Debug($"BASS device info: Latency = {OutputLatency}, MinimumBufferLength = {MinimumBufferLength}",
@@ -110,6 +204,12 @@ namespace Wobble.Audio
             FreeAllInitializedDevices();
             OutputLatency = 0;
             MinimumBufferLength = 0;
+            InitializedDevice = -1;
+            InitializedWithDefaultDevice = false;
+            InitializedDevicePeriod = null;
+            InitializedDeviceBufferLength = null;
+            InitializedDevicePeriodApplied = false;
+            InitializedDeviceBufferLengthApplied = false;
         }
 
         /// <summary>
@@ -133,6 +233,9 @@ namespace Wobble.Audio
         /// </summary>
         internal static void Update(GameTime gameTime)
         {
+            if (Tracks == null || InitializedDevice < 0)
+                return;
+
             if (ShouldCheckForLostOutputDevice(gameTime))
                 CheckForLostOutputDevice();
 
@@ -176,7 +279,7 @@ namespace Wobble.Audio
         /// </summary>
         private static void CheckForLostOutputDevice()
         {
-            if (Tracks == null)
+            if (Tracks == null || InitializedDevice < 0 || (InitializedDevice == 0 && !InitializedWithDefaultDevice))
                 return;
 
             if (IsCurrentOutputDeviceAvailable())
@@ -218,6 +321,8 @@ namespace Wobble.Audio
                 try
                 {
                     Bass.CurrentDevice = i;
+                    InitializedDevice = i;
+                    InitializedWithDefaultDevice = false;
                     MoveTracksToDevice(i);
                     var deviceName = Bass.GetDeviceInfo(i).Name;
                     Logger.Warning($"Lost audio output device. Switched to: {deviceName}", LogType.Runtime);
