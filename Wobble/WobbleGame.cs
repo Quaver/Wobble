@@ -56,6 +56,12 @@ namespace Wobble
         public int? DeviceBufferLength { get; set; } = null;
 
         /// <summary>
+        ///     Optional BASS audio output device index to pass to AudioManager.Initialize().
+        ///     Defaults to -1 (system default).
+        /// </summary>
+        public int? AudioDeviceIndex { get; set; } = -1;
+
+        /// <summary>
         /// </summary>
         public GraphicsDeviceManager Graphics { get; }
 
@@ -170,6 +176,11 @@ namespace Wobble
         ///     at the end of <see cref="EndDraw"/> right after buffer presentation.
         /// </summary>
         protected virtual bool AutoPaceInEndDraw => true;
+
+        /// <summary>
+        ///     Whether derived games handle <see cref="AudioManager.Initialize"/> themselves (e.g. asynchronously during boot).
+        /// </summary>
+        protected virtual bool DeferAudioInitialization => false;
 
         /// <summary>
         ///     Initializes <see cref="_beginCalled"/>.
@@ -337,7 +348,8 @@ namespace Wobble
             Resources.AddStore(new DllResourceStore("Wobble.Resources.dll"));
 
             LogManager.Initialize();
-            AudioManager.Initialize(DevicePeriod, DeviceBufferLength);
+            if (!DeferAudioInitialization)
+                AudioManager.Initialize(DevicePeriod, DeviceBufferLength, AudioDeviceIndex ?? -1);
             Window.ClientSizeChanged += WindowManager.OnClientSizeChanged;
 
             base.Initialize();
@@ -352,11 +364,8 @@ namespace Wobble
         {
             // Create a new SpriteBatch, which can be used to draw textures.
             SpriteBatch = new SpriteBatch(GraphicsDevice);
+            TextureManager.Initialize();
             WobbleAssets.Load();
-
-#if DEBUG
-            DebugOverlay = new DebugOverlay();
-#endif
         }
 
         /// <summary>
@@ -436,6 +445,9 @@ namespace Wobble
             GlobalUserInterface.Update(gameTime);
 
 #if DEBUG
+            if (DebugOverlay == null && KeyboardManager.IsUniqueKeyPress(Keys.F3))
+                DebugOverlay = new DebugOverlay();
+
             DebugOverlay?.Update(gameTime);
             globalUiUpdateMs = ElapsedMilliseconds(phaseStartedTimestamp);
             phaseStartedTimestamp = Stopwatch.GetTimestamp();
