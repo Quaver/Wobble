@@ -34,13 +34,11 @@ namespace Wobble.Tests.Screens.Tests.BlurContainer
             // will be under the blur effect.
             Blur = new Graphics.Sprites.BlurContainer(BlurType.Gaussian, 10)
             {
-                Parent = Container,
-                Children =
-                {
-                    // Create a child wallpaper to be placed inside of the blur container.
-                    new BackgroundImage(WobbleAssets.Wallpaper, 10) { Parent = Blur }
-                }
+                Parent = Container
             };
+
+            // Create a child wallpaper to be placed inside of the blur container.
+            new BackgroundImage(WobbleAssets.Wallpaper, 10) { Parent = Blur };
 
             // Create a red box, this should NOT have a blur effect given that it isn't a child
             // of Blur.

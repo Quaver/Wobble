@@ -59,8 +59,7 @@ namespace Wobble.Graphics
                     }
                     else if (DestroyIfParentIsNull)
                     {
-                        while (Children.Count > 0)
-                            Children[Children.Count - 1].Destroy();
+                        DestroyAllChildren();
                     }
 
                     RecalculateRectangles();
@@ -83,14 +82,36 @@ namespace Wobble.Graphics
                 {
                     // If we've received null for the parent however, that must mean we want to FULLY
                     // destroy and dispose of the object.
-                    while (Children.Count > 0)
-                        Children[Children.Count - 1].Destroy();
+                    DestroyAllChildren();
                 }
 
                 _parent = value;
                 previousParent?.OnChildRemoved(this);
                 value?.OnChildAdded(this);
                 RecalculateRectangles();
+            }
+        }
+
+        private void DestroyAllChildren()
+        {
+            while (Children.Count > 0)
+            {
+                var previousCount = Children.Count;
+                var lastIndex = previousCount - 1;
+                var child = Children[lastIndex];
+
+                if (child == null)
+                {
+                    Children.RemoveAt(lastIndex);
+                    continue;
+                }
+
+                child.Destroy();
+
+                if (Children.Count > 0 && ReferenceEquals(Children[Children.Count - 1], child))
+                    Children.RemoveAt(Children.Count - 1);
+                else if (Children.Count >= previousCount)
+                    Children.Remove(child);
             }
         }
 
