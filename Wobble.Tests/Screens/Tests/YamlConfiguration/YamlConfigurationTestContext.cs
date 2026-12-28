@@ -247,6 +247,22 @@ namespace Wobble.Tests.Screens.Tests.YamlConfiguration
             if (File.Exists(secondPlayer))
                 File.Delete(secondPlayer);
 
+            var quotedNullMain = Path.Combine(DirectoryPath, "quoted-null-main.yml");
+            var quotedNullPlayer = Path.Combine(DirectoryPath, "quoted-null-player.yml");
+            File.WriteAllText(quotedNullMain, "FormatVersion: 2\nSkinId: 'null'\n");
+            var quotedNull = YamlConfig<DemoSkinConfig>.LoadOrCreate(quotedNullMain, quotedNullPlayer);
+            var withoutOverrides = quotedNull.Current.SkinId == "null" &&
+                                   quotedNull.GetSnapshot().SkinId == "null";
+            File.WriteAllText(quotedNullPlayer, "Panel:\n  AccentColor: '#123456'\n");
+            var withOverrides = quotedNull.Reload() &&
+                                quotedNull.Current.SkinId == "null" &&
+                                quotedNull.GetSnapshot().SkinId == "null" &&
+                                quotedNull.Current.Panel.AccentColor == "#123456";
+            Check("PRESERVES QUOTED NULL-LIKE STRINGS", () => withoutOverrides && withOverrides);
+            File.Delete(quotedNullMain);
+            if (File.Exists(quotedNullPlayer))
+                File.Delete(quotedNullPlayer);
+
             File.WriteAllText(PlayerPath, "Panel: [unterminated\n");
             var invalidPlayer = Config.Reload();
             Check("SURVIVES MALFORMED PLAYER YAML", () => invalidPlayer &&
@@ -283,7 +299,7 @@ namespace Wobble.Tests.Screens.Tests.YamlConfiguration
             foreach (var name in new[]
                      {
                          "skin-main.yml", "skin-player.yml", "second-main.yml", "second-player.yml",
-                         "optional-main.yml"
+                         "optional-main.yml", "quoted-null-main.yml", "quoted-null-player.yml"
                      })
             {
                 var path = Path.Combine(DirectoryPath, name);

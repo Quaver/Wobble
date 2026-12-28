@@ -1,7 +1,9 @@
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -20,14 +22,57 @@ namespace Wobble.Configuration
     {
         private static readonly INamingConvention NamingConvention = new PascalCaseNamingConvention();
 
+        private static readonly object SerializerLock = new object();
+
+        private static readonly object CloneSerializerLock = new object();
+
+        private static readonly object DeserializerLock = new object();
+
+        private static readonly Lazy<ISerializer> SharedSerializer = new Lazy<ISerializer>(() =>
+            new SerializerBuilder().WithNamingConvention(NamingConvention).Build());
+
+        private static readonly Lazy<ISerializer> SharedCloneSerializer = new Lazy<ISerializer>(() =>
+            new SerializerBuilder()
+                .WithNamingConvention(NamingConvention)
+                .EmitDefaults()
+                .WithEventEmitter(next => new QuoteStringsEventEmitter(next))
+                .Build());
+
+        private static readonly Lazy<IDeserializer> SharedDeserializer = new Lazy<IDeserializer>(() =>
+            new DeserializerBuilder().WithNamingConvention(NamingConvention).Build());
+
+        private static readonly ConcurrentDictionary<Type, Dictionary<string, PropertyInfo>> PropertyMapCache =
+            new ConcurrentDictionary<Type, Dictionary<string, PropertyInfo>>();
+
         private readonly string mainPath;
         private readonly Func<Stream> mainSource;
         private readonly string overridePath;
         private readonly bool optionalMain;
         private readonly bool restrictMainToEditable;
-        private readonly ISerializer serializer;
-        private readonly ISerializer cloneSerializer;
-        private readonly IDeserializer deserializer;
+
+        private static string Serialize(object value)
+        {
+            lock (SerializerLock)
+                return SharedSerializer.Value.Serialize(value);
+        }
+
+        private static string SerializeForClone(object value)
+        {
+            lock (CloneSerializerLock)
+                return SharedCloneSerializer.Value.Serialize(value);
+        }
+
+        private static object Deserialize(TextReader reader, Type type)
+        {
+            lock (DeserializerLock)
+                return SharedDeserializer.Value.Deserialize(reader, type);
+        }
+
+        private static T Deserialize(TextReader reader)
+        {
+            lock (DeserializerLock)
+                return SharedDeserializer.Value.Deserialize<T>(reader);
+        }
 
         private T mainValue;
         private T currentValue;
@@ -48,17 +93,15 @@ namespace Wobble.Configuration
             this.overridePath = overridePath;
             this.optionalMain = optionalMain;
             this.restrictMainToEditable = restrictMainToEditable;
-            serializer = new SerializerBuilder().WithNamingConvention(NamingConvention).Build();
-            cloneSerializer = new SerializerBuilder()
-                .WithNamingConvention(NamingConvention)
-                .EmitDefaults()
-                .Build();
-            deserializer = new DeserializerBuilder().WithNamingConvention(NamingConvention).Build();
-            mainValue = new T();
-            currentValue = Clone(mainValue);
 
-            if (!Reload() && !optionalMain)
-                throw new InvalidDataException(Warnings[0]);
+            if (!Reload())
+            {
+                if (!optionalMain)
+                    throw new InvalidDataException(Warnings[0]);
+
+                mainValue = new T();
+                currentValue = mainValue;
+            }
         }
 
         /// <summary>
@@ -100,6 +143,12 @@ namespace Wobble.Configuration
 
             return new YamlConfig<T>(mainPath, null, null, true, true);
         }
+
+        /// <summary>
+        ///     Returns the effective configuration instance for read-only consumers without cloning.
+        ///     Callers that mutate the configuration must use <see cref="GetSnapshot"/> instead.
+        /// </summary>
+        public T Current => currentValue;
 
         /// <summary>
         ///     Returns a detached copy of the effective configuration for reading or editing.
@@ -185,7 +234,7 @@ namespace Wobble.Configuration
                     }
                 }
                 else
-                    WriteTextAtomically(mainPath, serializer.Serialize(editedValue));
+                    WriteTextAtomically(mainPath, Serialize(editedValue));
 
                 if (!Reload())
                     errors.AddRange(Warnings);
@@ -213,7 +262,7 @@ namespace Wobble.Configuration
                 if (contents == null)
                 {
                     mainValue = loadedMain;
-                    currentValue = Clone(loadedMain);
+                    currentValue = loadedMain;
                     Warnings = warnings.AsReadOnly();
                     return true;
                 }
@@ -240,11 +289,18 @@ namespace Wobble.Configuration
             }
 
             var overrides = LoadPlayerOverrides(warnings);
-            var loadedCurrent = Clone(loadedMain);
-            ApplyMapping(loadedCurrent, overrides, typeof(T));
+            if (overrides.Children.Count > 0)
+            {
+                var loadedCurrent = Clone(loadedMain);
+                ApplyMapping(loadedCurrent, overrides, typeof(T));
+                currentValue = loadedCurrent;
+            }
+            else
+            {
+                currentValue = loadedMain;
+            }
 
             mainValue = loadedMain;
-            currentValue = loadedCurrent;
             Warnings = warnings.AsReadOnly();
             return true;
         }
@@ -267,7 +323,7 @@ namespace Wobble.Configuration
                 return null;
 
             if (!File.Exists(mainPath))
-                WriteTextAtomically(mainPath, serializer.Serialize(new T()));
+                WriteTextAtomically(mainPath, Serialize(new T()));
 
             return File.ReadAllText(mainPath, Encoding.UTF8);
         }
@@ -537,23 +593,24 @@ namespace Wobble.Configuration
             return result;
         }
 
-        private Dictionary<string, PropertyInfo> GetPropertyMap(Type type)
-        {
-            var result = new Dictionary<string, PropertyInfo>(StringComparer.Ordinal);
-            foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
+        private static Dictionary<string, PropertyInfo> GetPropertyMap(Type type) =>
+            PropertyMapCache.GetOrAdd(type, t =>
             {
-                if (property.GetMethod == null || !property.GetMethod.IsPublic || property.SetMethod == null ||
-                    !property.SetMethod.IsPublic || property.GetIndexParameters().Length != 0 ||
-                    property.GetCustomAttribute<YamlIgnoreAttribute>() != null)
-                    continue;
+                var result = new Dictionary<string, PropertyInfo>(StringComparer.Ordinal);
+                foreach (var property in t.GetProperties(BindingFlags.Instance | BindingFlags.Public))
+                {
+                    if (property.GetMethod == null || !property.GetMethod.IsPublic || property.SetMethod == null ||
+                        !property.SetMethod.IsPublic || property.GetIndexParameters().Length != 0 ||
+                        property.GetCustomAttribute<YamlIgnoreAttribute>() != null)
+                        continue;
 
-                result.Add(GetYamlName(property), property);
-            }
+                    result.Add(GetYamlName(property), property);
+                }
 
-            return result;
-        }
+                return result;
+            });
 
-        private string GetYamlName(PropertyInfo property)
+        private static string GetYamlName(PropertyInfo property)
         {
             var member = property.GetCustomAttribute<YamlMemberAttribute>();
             return member != null && !string.IsNullOrEmpty(member.Alias)
@@ -570,19 +627,221 @@ namespace Wobble.Configuration
         private static string CombinePath(string parent, string name) =>
             string.IsNullOrEmpty(parent) ? name : parent + "." + name;
 
-        private object DeserializeNode(YamlNode node, Type type)
+        private static object DeserializeNode(YamlNode node, Type type)
         {
+            if (node is YamlScalarNode scalar && TryDeserializeScalar(scalar, type, out var scalarValue))
+                return scalarValue;
+
             using (var writer = new StringWriter())
             {
                 new YamlStream(new YamlDocument(node)).Save(writer, false);
                 using (var reader = new StringReader(writer.ToString()))
-                    return deserializer.Deserialize(reader, type);
+                    return Deserialize(reader, type);
             }
         }
 
-        private YamlNode SerializeToNode(object value)
+        private static bool TryDeserializeScalar(YamlScalarNode scalar, Type type, out object result)
         {
-            using (var reader = new StringReader(serializer.Serialize(value)))
+            if (!string.IsNullOrEmpty(scalar.Tag))
+            {
+                result = null;
+                return false;
+            }
+
+            var raw = scalar.Value;
+            if (scalar.Style == YamlDotNet.Core.ScalarStyle.Plain && string.IsNullOrEmpty(raw))
+            {
+                result = null;
+                return false;
+            }
+
+            var isPlainNull = scalar.Style == YamlDotNet.Core.ScalarStyle.Plain &&
+                              (raw == "~" || raw == "null" || raw == "Null" || raw == "NULL");
+
+            var nullableUnderlying = Nullable.GetUnderlyingType(type);
+            var targetType = nullableUnderlying ?? type;
+
+            if (isPlainNull)
+            {
+                if (!type.IsValueType || nullableUnderlying != null)
+                {
+                    result = null;
+                    return true;
+                }
+
+                result = null;
+                return false;
+            }
+
+            if (targetType == typeof(string))
+            {
+                result = raw ?? string.Empty;
+                return true;
+            }
+
+            if (string.IsNullOrEmpty(raw))
+            {
+                result = null;
+                return false;
+            }
+
+            if (targetType.IsEnum)
+            {
+                if (char.IsLetter(raw[0]) && Enum.TryParse(targetType, raw, true, out var enumVal))
+                {
+                    result = enumVal;
+                    return true;
+                }
+
+                result = null;
+                return false;
+            }
+
+            switch (Type.GetTypeCode(targetType))
+            {
+                case TypeCode.Boolean:
+                    if (raw == "true" || raw == "True" || raw == "TRUE")
+                    {
+                        result = true;
+                        return true;
+                    }
+
+                    if (raw == "false" || raw == "False" || raw == "FALSE")
+                    {
+                        result = false;
+                        return true;
+                    }
+
+                    break;
+
+                case TypeCode.Int32:
+                    if (IsUnambiguousDecimalInteger(raw, true) &&
+                        int.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var intVal))
+                    {
+                        result = intVal;
+                        return true;
+                    }
+
+                    break;
+
+                case TypeCode.Int64:
+                    if (IsUnambiguousDecimalInteger(raw, true) &&
+                        long.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var longVal) &&
+                        longVal != long.MinValue)
+                    {
+                        result = longVal;
+                        return true;
+                    }
+
+                    break;
+
+                case TypeCode.Byte:
+                    if (IsUnambiguousDecimalInteger(raw, false) &&
+                        byte.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var byteVal))
+                    {
+                        result = byteVal;
+                        return true;
+                    }
+
+                    break;
+
+                case TypeCode.Single:
+                    if (IsUnambiguousDecimalFloat(raw) &&
+                        float.TryParse(raw, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent,
+                            CultureInfo.InvariantCulture, out var floatVal))
+                    {
+                        result = floatVal;
+                        return true;
+                    }
+
+                    break;
+
+                case TypeCode.Double:
+                    if (IsUnambiguousDecimalFloat(raw) &&
+                        double.TryParse(raw, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent,
+                            CultureInfo.InvariantCulture, out var doubleVal))
+                    {
+                        result = doubleVal;
+                        return true;
+                    }
+
+                    break;
+            }
+
+            result = null;
+            return false;
+        }
+
+        private static bool IsUnambiguousDecimalInteger(string raw, bool allowSign)
+        {
+            var start = 0;
+            if (allowSign && (raw[0] == '-' || raw[0] == '+'))
+                start = 1;
+
+            var digitCount = raw.Length - start;
+            if (digitCount <= 0)
+                return false;
+
+            if (digitCount > 1 && raw[start] == '0')
+                return false;
+
+            for (var i = start; i < raw.Length; i++)
+            {
+                if (raw[i] < '0' || raw[i] > '9')
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool IsUnambiguousDecimalFloat(string raw)
+        {
+            var i = 0;
+            if (raw[0] == '-' || raw[0] == '+')
+                i = 1;
+
+            var intStart = i;
+            while (i < raw.Length && raw[i] >= '0' && raw[i] <= '9')
+                i++;
+
+            var intDigits = i - intStart;
+            if (intDigits > 1 && raw[intStart] == '0')
+                return false;
+
+            var fracDigits = 0;
+            if (i < raw.Length && raw[i] == '.')
+            {
+                i++;
+                var fracStart = i;
+                while (i < raw.Length && raw[i] >= '0' && raw[i] <= '9')
+                    i++;
+
+                fracDigits = i - fracStart;
+            }
+
+            if (intDigits == 0 && fracDigits == 0)
+                return false;
+
+            if (i < raw.Length && (raw[i] == 'e' || raw[i] == 'E'))
+            {
+                i++;
+                if (i < raw.Length && (raw[i] == '+' || raw[i] == '-'))
+                    i++;
+
+                var expStart = i;
+                while (i < raw.Length && raw[i] >= '0' && raw[i] <= '9')
+                    i++;
+
+                if (i == expStart)
+                    return false;
+            }
+
+            return i == raw.Length;
+        }
+
+        private static YamlNode SerializeToNode(object value)
+        {
+            using (var reader = new StringReader(Serialize(value)))
             {
                 var yaml = new YamlStream();
                 yaml.Load(reader);
@@ -590,13 +849,13 @@ namespace Wobble.Configuration
             }
         }
 
-        private T Clone(T value)
+        private static T Clone(T value)
         {
-            using (var reader = new StringReader(cloneSerializer.Serialize(value)))
-                return deserializer.Deserialize<T>(reader);
+            using (var reader = new StringReader(SerializeForClone(value)))
+                return Deserialize(reader);
         }
 
-        private bool ValuesEqual(object left, object right)
+        private static bool ValuesEqual(object left, object right)
         {
             if (ReferenceEquals(left, right))
                 return true;
@@ -605,7 +864,7 @@ namespace Wobble.Configuration
             if (left.GetType().IsValueType || left is string)
                 return left.Equals(right);
 
-            return serializer.Serialize(left) == serializer.Serialize(right);
+            return Serialize(left) == Serialize(right);
         }
 
         private static void WriteTextAtomically(string path, string contents)
@@ -625,6 +884,21 @@ namespace Wobble.Configuration
             {
                 if (File.Exists(temporaryPath))
                     File.Delete(temporaryPath);
+            }
+        }
+
+        private sealed class QuoteStringsEventEmitter : YamlDotNet.Serialization.EventEmitters.ChainedEventEmitter
+        {
+            public QuoteStringsEventEmitter(IEventEmitter nextEmitter) : base(nextEmitter)
+            {
+            }
+
+            public override void Emit(ScalarEventInfo eventInfo, YamlDotNet.Core.IEmitter emitter)
+            {
+                if (eventInfo.Source.Value is string)
+                    eventInfo.Style = YamlDotNet.Core.ScalarStyle.DoubleQuoted;
+
+                base.Emit(eventInfo, emitter);
             }
         }
     }
