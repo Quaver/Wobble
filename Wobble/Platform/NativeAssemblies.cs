@@ -23,17 +23,24 @@ namespace Wobble.Platform
         /// </summary>
         public static string NativeDirectory => $"{BaseDirectory}/{Architecture}/";
 
+        private static bool _copied;
+
         /// <summary>
         ///     Copies native assemblies to the executing path
         /// </summary>
         public static void Copy()
         {
+            if (_copied)
+                return;
+
+            var allPresent = true;
+
             foreach (var file in Directory.GetFiles(NativeDirectory))
             {
+                var path = Path.Combine(BaseDirectory, Path.GetFileName(file));
+
                 try
                 {
-                    var path = Path.Combine(BaseDirectory, Path.GetFileName(file));
-
                     if (!File.Exists(path))
                         File.Copy(file, path, true);
                 }
@@ -41,7 +48,13 @@ namespace Wobble.Platform
                 {
                     Logger.Error(e, LogType.Runtime);
                 }
+
+                if (!File.Exists(path))
+                    allPresent = false;
             }
+
+            if (allPresent)
+                _copied = true;
         }
     }
 }
