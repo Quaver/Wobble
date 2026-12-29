@@ -21,6 +21,28 @@ namespace Wobble.Input
         /// </summary>
         public static bool IsSyntheticInputEnabled { get; private set; }
 
+        public static PointerSuppression SuppressPointer() => new PointerSuppression(CurrentState, PreviousState);
+
+        public readonly struct PointerSuppression : IDisposable
+        {
+            private readonly EnhancedMouseState current;
+            private readonly EnhancedMouseState previous;
+
+            internal PointerSuppression(EnhancedMouseState current, EnhancedMouseState previous)
+            {
+                this.current = current;
+                this.previous = previous;
+                CurrentState = PreviousState = new EnhancedMouseState(new Vector2(-100000), current.ScrollWheelValue,
+                    ButtonState.Released, ButtonState.Released, ButtonState.Released, ButtonState.Released, ButtonState.Released);
+            }
+
+            public void Dispose()
+            {
+                CurrentState = current;
+                PreviousState = previous;
+            }
+        }
+
         private static EnhancedMouseState SyntheticState { get; set; }
 
         /// <summary>
