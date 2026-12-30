@@ -178,7 +178,7 @@ namespace Wobble.Graphics.Sprites.Text
 
         private void SetWeight(int weight)
         {
-            if (weight == FontWeight.Regular || !HasFlag(FT_FACE_FLAG.FT_FACE_FLAG_MULTIPLE_MASTERS))
+            if (!HasFlag(FT_FACE_FLAG.FT_FACE_FLAG_MULTIPLE_MASTERS))
                 return;
 
             FT_MM_Var_* variation;

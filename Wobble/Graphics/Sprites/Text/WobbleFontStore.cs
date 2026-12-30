@@ -25,7 +25,7 @@ namespace Wobble.Graphics.Sprites.Text
         }
     }
 
-    public class WobbleFontStore
+    public class WobbleFontStore : IDisposable
     {
         private float _fontSize;
         private FontSystem _fontSystem;
@@ -120,8 +120,8 @@ namespace Wobble.Graphics.Sprites.Text
             int weight = FontWeight.Regular, int implicitFontSizeReduction = 0,
             bool enableTabularNumbers = false)
         {
-            _fontLoader.Register(font, index, weight, implicitFontSizeReduction, enableTabularNumbers);
-            _fontSystem.AddFont(font);
+            AddFont(_fontLoader, _fontSystem, font, index, weight, implicitFontSizeReduction,
+                enableTabularNumbers);
         }
 
         public void Reload(WobbleFontFace font, int implicitFontSizeReduction,
@@ -131,24 +131,56 @@ namespace Wobble.Graphics.Sprites.Text
             Changed?.Invoke(this, EventArgs.Empty);
         }
 
+        public void Dispose()
+        {
+            _fontSystem?.Dispose();
+            _fontSystem = null;
+            Store = null;
+            _verticalLayoutCache.Clear();
+        }
+
         private void Load(WobbleFontFace font, int implicitFontSizeReduction,
             Dictionary<string, WobbleFontFace> addedFonts)
         {
-            _verticalLayoutCache.Clear();
-            _fontLoader = new FreeTypeFontLoader();
-            _fontSystem = new FontSystem(new FontSystemSettings { FontLoader = _fontLoader });
+            var previousFontSystem = _fontSystem;
+            var fontLoader = new FreeTypeFontLoader();
+            var fontSystem = new FontSystem(new FontSystemSettings { FontLoader = fontLoader });
 
-            AddFont(string.Empty, font.Data, font.Index, font.Weight, implicitFontSizeReduction,
-                font.EnableTabularNumbers);
-
-            if (addedFonts != null)
+            try
             {
-                foreach (var f in addedFonts)
-                    AddFont(f.Key, f.Value.Data, f.Value.Index, f.Value.Weight, implicitFontSizeReduction,
-                        f.Value.EnableTabularNumbers);
+                AddFont(fontLoader, fontSystem, font.Data, font.Index, font.Weight, implicitFontSizeReduction,
+                    font.EnableTabularNumbers);
+
+                if (addedFonts != null)
+                {
+                    foreach (var f in addedFonts)
+                        AddFont(fontLoader, fontSystem, f.Value.Data, f.Value.Index, f.Value.Weight,
+                            implicitFontSizeReduction, f.Value.EnableTabularNumbers);
+                }
+
+                var size = _fontSize == 0 ? DefaultSize : _fontSize;
+                var store = fontSystem.GetFont(size);
+
+                _verticalLayoutCache.Clear();
+                _fontLoader = fontLoader;
+                _fontSystem = fontSystem;
+                _fontSize = size;
+                Store = store;
+            }
+            catch
+            {
+                fontSystem.Dispose();
+                throw;
             }
 
-            FontSize = _fontSize == 0 ? DefaultSize : _fontSize;
+            previousFontSystem?.Dispose();
+        }
+
+        private static void AddFont(FreeTypeFontLoader fontLoader, FontSystem fontSystem, byte[] font,
+            int index, int weight, int implicitFontSizeReduction, bool enableTabularNumbers)
+        {
+            fontLoader.Register(font, index, weight, implicitFontSizeReduction, enableTabularNumbers);
+            fontSystem.AddFont(font);
         }
 
         internal void GetVerticalLayout(out float layoutHeight, out float drawOffset, out float capHeight)
