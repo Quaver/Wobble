@@ -6,9 +6,12 @@ namespace Wobble.Window
 {
     public static class WindowManager
     {
-        /// <summary>
-        /// </summary>
-        private static Vector3 ScalingFactor { get; set; }
+        private static Vector2 virtualScreen = new Vector2(1366, 768);
+        private static Vector2 screenScale;
+        private static Matrix scale;
+
+        [ThreadStatic]
+        private static Vector2? layoutSize;
 
         /// <summary>
         ///     The back buffer's width
@@ -26,10 +29,9 @@ namespace Wobble.Window
         public static Vector2 BaseResolution { get; private set; } = new Vector2(1366, 768);
 
         /// <summary>
-        ///     The virtual screen size. The default is 1280x720. This is the resolution at which the
-        ///     game will render at.
+        ///     The virtual resolution used for drawing or for the layout currently being built.
         /// </summary>
-        public static Vector2 VirtualScreen { get; private set; } = new Vector2(1366, 768);
+        public static Vector2 VirtualScreen => layoutSize ?? virtualScreen;
 
         /// <summary>
         ///     The ratio of <see cref="BaseResolution"/> to <see cref="BaseToVirtualRatio"/>
@@ -54,17 +56,42 @@ namespace Wobble.Window
         /// <summary>
         ///     The result of merging VirtualScreen with WindowScreen
         /// </summary>
-        public static Vector2 ScreenScale { get; private set; }
+        public static Vector2 ScreenScale => layoutSize.HasValue ? DetermineDrawScaling() : screenScale;
 
         /// <summary>
         ///     The aspect ratio of the screen.
         /// </summary>
-        public static Vector2 ScreenAspectRatio { get; private set; }
+        public static Vector2 ScreenAspectRatio
+        {
+            get
+            {
+                var currentScale = ScreenScale;
+                return currentScale.Y == 0 ? Vector2.Zero : new Vector2(currentScale.X / currentScale.Y);
+            }
+        }
 
         /// <summary>
         ///     The scale used for beginning the SpriteBatch.
         /// </summary>
-        public static Matrix Scale { get; private set; }
+        public static Matrix Scale => layoutSize.HasValue ? Matrix.CreateScale(new Vector3(ScreenScale, 1)) : scale;
+
+        /// <summary>
+        ///     Constructs a layout synchronously on this thread without resizing the active screen
+        ///     or notifying its listeners. Background loads can overlap rendering and each other.
+        /// </summary>
+        public static T WithVirtualScreenSize<T>(Vector2 size, Func<T> create)
+        {
+            var previous = layoutSize;
+            layoutSize = size;
+            try
+            {
+                return create();
+            }
+            finally
+            {
+                layoutSize = previous;
+            }
+        }
 
         /// <summary>
         ///     Event raised when the resolution of the window has changed.
@@ -92,15 +119,14 @@ namespace Wobble.Window
             PreferredBackBufferWidth = gdm.PreferredBackBufferWidth;
             PreferredBackBufferHeight = gdm.PreferredBackBufferHeight;
 
-            // Calculate screen scale and aspect ratio.
-            ScreenScale = new Vector2(PreferredBackBufferWidth / VirtualScreen.X, PreferredBackBufferHeight / VirtualScreen.Y);
-            ScreenAspectRatio = new Vector2(ScreenScale.X / ScreenScale.Y);
-
-            // Create the matrix at which we'll be drawing sprites.
-            ScalingFactor = new Vector3(ScreenScale.X, ScreenScale.Y, 1);
-            Scale = Matrix.CreateScale(ScalingFactor);
-
+            UpdateScale();
             gdm.ApplyChanges();
+        }
+
+        private static void UpdateScale()
+        {
+            screenScale = GetDrawScaling(virtualScreen);
+            scale = Matrix.CreateScale(new Vector3(screenScale, 1));
         }
 
         /// <summary>
@@ -118,8 +144,9 @@ namespace Wobble.Window
         /// <param name="newScreenSize"></param>
         public static void ChangeVirtualScreenSize(Vector2 newScreenSize)
         {
-            VirtualScreen = newScreenSize;
-            VirtualScreenSizeChanged?.Invoke(typeof(WindowManager), new WindowVirtualScreenSizeChangedEventArgs(VirtualScreen));
+            virtualScreen = newScreenSize;
+            UpdateScale();
+            VirtualScreenSizeChanged?.Invoke(typeof(WindowManager), new WindowVirtualScreenSizeChangedEventArgs(newScreenSize));
         }
 
         /// <summary>
@@ -136,12 +163,10 @@ namespace Wobble.Window
         ///     Example: 1920x1080 applied to 1280x800: new Vector2(1.5f, 1,35f)
         /// </summary>
         /// <returns></returns>
-        public static Vector2 DetermineDrawScaling()
-        {
-            var x = PreferredBackBufferWidth / VirtualScreen.X;
-            var y = PreferredBackBufferHeight / VirtualScreen.Y;
-            return new Vector2(x, y);
-        }
+        public static Vector2 DetermineDrawScaling() => GetDrawScaling(VirtualScreen);
+
+        private static Vector2 GetDrawScaling(Vector2 size) =>
+            new Vector2(PreferredBackBufferWidth / size.X, PreferredBackBufferHeight / size.Y);
 
         /// <summary>
         ///     Changes the resolution of the screen.
