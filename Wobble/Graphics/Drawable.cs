@@ -428,16 +428,20 @@ namespace Wobble.Graphics
 
         public float AbsoluteRotation { get; private set; }
 
-        /// <summary>
-        ///     Applying this to <see cref="AlignedRelativeRectangle"/> gives the screen space position
-        /// </summary>
-        private Matrix2 _childPositionTransform = Matrix2.Identity;
+        private Matrix2 _worldTransform = Matrix2.Identity;
+        private Quad _screenQuad;
 
         /// <summary>
-        ///     A transform that rotates the relative coordinates about the pivot
-        ///     Applying this to <see cref="AlignedRelativeRectangle"/> gives the relative coordinate after rotation.
+        ///     Maps local coordinates to virtual screen coordinates, including the full ancestor transform.
         /// </summary>
-        private Matrix2 _childRelativeTransform = Matrix2.Identity;
+        public ref readonly Matrix2 WorldTransform => ref _worldTransform;
+
+        public Vector2 LocalToScreen(Vector2 point) => _worldTransform.Transform(point);
+
+        /// <summary>
+        ///     Cached geometry shared by rendering and culling. Sprite-only rotation does not affect children.
+        /// </summary>
+        public ref readonly Quad ScreenQuad => ref _screenQuad;
 
         /// <summary>
         ///     Determines if the object is going to get drawn.
@@ -528,22 +532,37 @@ namespace Wobble.Graphics
 
         protected virtual void RecalculateTransformMatrix()
         {
-            var relativeOrigin = Pivot * new Vector2(RelativeWidth, RelativeHeight);
+            _worldTransform = CalculateWorldTransform(Rotation);
+        }
+
+        protected Matrix2 CalculateWorldTransform(float rotation)
+        {
+            var relativeOrigin = Pivot * new Vector2(RelativeRectangle.Width, RelativeRectangle.Height);
 
             // Move so the origin is at RelativeOrigin, rotate, then move back
             var shiftToOrigin = Matrix2.CreateTranslation(-relativeOrigin);
             var scalingMatrix = Matrix2.CreateScale(Scale);
-            var rotationMatrix = Matrix2.CreateRotationZ(Rotation);
+            var rotationMatrix = Matrix2.CreateRotationZ(rotation);
             var originBack = Matrix2.CreateTranslation(relativeOrigin * Scale);
             var thisTranslation = Matrix2.CreateTranslation(_scaledAlignedRelativeRectangle.Position);
-            var parentTransform = Parent?._childPositionTransform ?? Matrix2.Identity;
+            var parentTransform = Parent?._worldTransform ?? Matrix2.Identity;
             Matrix2.Multiply(ref shiftToOrigin, ref scalingMatrix, out var intermediate1);
             Matrix2.Multiply(ref rotationMatrix, ref originBack, out var intermediate2);
             Matrix2.Multiply(ref thisTranslation, ref parentTransform, out var outerTransform);
 
-            Matrix2.Multiply(ref intermediate1, ref intermediate2, out _childRelativeTransform);
+            Matrix2.Multiply(ref intermediate1, ref intermediate2, out var local);
             // Finally, apply our parent's transformation
-            Matrix2.Multiply(ref _childRelativeTransform, ref outerTransform, out _childPositionTransform);
+            Matrix2.Multiply(ref local, ref outerTransform, out var world);
+            return world;
+        }
+
+        protected virtual Quad CalculateScreenQuad() =>
+            Quad.FromTransform(_worldTransform, RelativeRectangle.Width, RelativeRectangle.Height);
+
+        protected void RecalculateScreenQuad()
+        {
+            _screenQuad = CalculateScreenQuad();
+            ScreenMinimumBoundingRectangle = _screenQuad.Bounds;
         }
         /// <inheritdoc />
         /// <summary>
@@ -705,7 +724,7 @@ namespace Wobble.Graphics
                 AlignedRelativeRectangle =
                     GraphicsHelper.AlignRect(Alignment, RelativeRectangle, Parent.RelativeRectangle, true);
                 ScreenRectangle = GraphicsHelper.Transform(_scaledAlignedRelativeRectangle,
-                    Parent._childPositionTransform, Parent.AbsoluteScale);
+                    Parent._worldTransform, Parent.AbsoluteScale);
             }
             // Make it relative to the screen size.
             else
@@ -721,29 +740,22 @@ namespace Wobble.Graphics
             // been an update to the parent.
             RecalculateTransformMatrix();
 
-            var relativeBoundingRectangle =
-                GraphicsHelper.MinimumBoundingRectangle(ScreenRectangle, AbsoluteRotation, true);
+            RecalculateScreenQuad();
 
-            // Recalculate the border points.
             if (Border != null)
             {
-                Border.Points = new List<Vector2>()
+                // PrimitiveLineBatch adds the transformed top-left to its points.
+                var offset = _worldTransform.Translation;
+                var bounds = ScreenMinimumBoundingRectangle;
+                Border.Points = new List<Vector2>
                 {
-                    new Vector2(relativeBoundingRectangle.Left, relativeBoundingRectangle.Top),
-                    new Vector2(relativeBoundingRectangle.Right, relativeBoundingRectangle.Top),
-                    new Vector2(relativeBoundingRectangle.Right, relativeBoundingRectangle.Bottom),
-                    new Vector2(relativeBoundingRectangle.Left, relativeBoundingRectangle.Bottom),
-                    new Vector2(relativeBoundingRectangle.Left, relativeBoundingRectangle.Top)
+                    new Vector2(bounds.Left, bounds.Top) - offset,
+                    new Vector2(bounds.Right, bounds.Top) - offset,
+                    new Vector2(bounds.Right, bounds.Bottom) - offset,
+                    new Vector2(bounds.Left, bounds.Bottom) - offset,
+                    new Vector2(bounds.Left, bounds.Top) - offset
                 };
             }
-
-            // (0, 0) * ChildPositionTransform + relativeBoundingRectangle.Position
-            // TopLeft absolute coordinate offset by the top left of relative bounding rect
-            // gives the screen bounding rect
-            ScreenMinimumBoundingRectangle =
-                new RectangleF(
-                    _childPositionTransform.Translation + relativeBoundingRectangle.Position,
-                    relativeBoundingRectangle.Size);
 
             for (var i = 0; i < Children.Count; i++)
                 Children[i].RecalculateRectangles();

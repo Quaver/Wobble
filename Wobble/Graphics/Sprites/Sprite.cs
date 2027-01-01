@@ -112,7 +112,18 @@ namespace Wobble.Graphics.Sprites
         /// <summary>
         ///     The rectangle used to render the sprite.
         /// </summary>
-        public RectangleF RenderRectangle { get; set; }
+        public RectangleF RenderRectangle
+        {
+            get => _renderRectangle;
+            set
+            {
+                _renderRectangle = value;
+                _customRenderRectangle = true;
+            }
+        }
+
+        private RectangleF _renderRectangle;
+        private bool _customRenderRectangle;
 
         /// <summary>
         ///     The tint this QuaverSprite will inherit.
@@ -169,7 +180,10 @@ namespace Wobble.Graphics.Sprites
             get => _spriteRotation;
             set
             {
+                if (_spriteRotation == value)
+                    return;
                 _spriteRotation = value;
+                RecalculateScreenQuad();
                 SpriteOverallRotation = _spriteRotation + (IndependentRotation ? Rotation : AbsoluteRotation);
             }
         }
@@ -185,8 +199,11 @@ namespace Wobble.Graphics.Sprites
             get => _independentRotation;
             set
             {
+                if (_independentRotation == value)
+                    return;
                 _independentRotation = value;
-                SpriteRotation = SpriteRotation;
+                SpriteOverallRotation = _spriteRotation + (IndependentRotation ? Rotation : AbsoluteRotation);
+                RecalculateScreenQuad();
             }
         }
 
@@ -257,7 +274,17 @@ namespace Wobble.Graphics.Sprites
             if (!Visible)
                 return;
 
-            GameBase.Game.SpriteBatch.Draw(Image, RenderRectangle, SourceRectangle, _color, SpriteOverallRotation, Origin, SpriteEffect, 0f);
+            // Explicit destinations (e.g. pixel-snapped text) retain their own placement.
+            if (_customRenderRectangle)
+            {
+                GameBase.Game.SpriteBatch.Draw(Image, RenderRectangle, SourceRectangle, _color,
+                    SpriteOverallRotation, Origin, SpriteEffect, 0f);
+                return;
+            }
+
+            ref readonly var quad = ref ScreenQuad;
+            GameBase.Game.SpriteBatch.DrawQuad(Image, quad.TopLeft, quad.TopRight, quad.BottomLeft,
+                quad.BottomRight, SourceRectangle, _color, SpriteEffect);
         }
 
         /// <inheritdoc />
@@ -289,6 +316,29 @@ namespace Wobble.Graphics.Sprites
             base.Destroy();
         }
 
+        protected override Quad CalculateScreenQuad()
+        {
+            var width = RelativeRectangle.Width;
+            var height = RelativeRectangle.Height;
+            if (IndependentRotation)
+            {
+                // Keep the pivot attached to the parent but orient the image in screen space.
+                var pivot = new Vector2(width, height) * Pivot;
+                var center = LocalToScreen(pivot);
+                var rotation = Rotation + SpriteRotation;
+                var x = new Vector2(width * AbsoluteScale.X, 0).Rotate(rotation);
+                var y = new Vector2(0, height * AbsoluteScale.Y).Rotate(rotation);
+                var tl = center - x * Pivot.X - y * Pivot.Y;
+                return new Quad(tl, tl + x, tl + y, tl + x + y);
+            }
+
+            if (SpriteRotation == 0)
+                return base.CalculateScreenQuad();
+
+            // Apply the extra rotation before the parent can stretch or shear the image.
+            return Quad.FromTransform(CalculateWorldTransform(Rotation + SpriteRotation), width, height);
+        }
+
         /// <summary>
         ///     Recalculate Origin + Rotation of sprite
         /// </summary>
@@ -307,11 +357,12 @@ namespace Wobble.Graphics.Sprites
             var rotatedScreenOrigin = (ScreenRectangle.Size * Pivot).Rotate(Parent?.AbsoluteRotation ?? 0);
 
             // Update the render rectangle
-            RenderRectangle = new RectangleF(
+            _customRenderRectangle = false;
+            _renderRectangle = new RectangleF(
                 ScreenRectangle.Position + rotatedScreenOrigin,
                 screenRectangleSize);
 
-            SpriteRotation = SpriteRotation;
+            SpriteOverallRotation = _spriteRotation + (IndependentRotation ? Rotation : AbsoluteRotation);
         }
 
         /// <summary>
