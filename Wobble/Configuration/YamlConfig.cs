@@ -20,7 +20,7 @@ namespace Wobble.Configuration
     /// </summary>
     public sealed class YamlConfig<T> where T : class, new()
     {
-        private static readonly INamingConvention NamingConvention = new PascalCaseNamingConvention();
+        private static readonly INamingConvention NamingConvention = PascalCaseNamingConvention.Instance;
 
         private static readonly object SerializerLock = new object();
 
@@ -29,12 +29,14 @@ namespace Wobble.Configuration
         private static readonly object DeserializerLock = new object();
 
         private static readonly Lazy<ISerializer> SharedSerializer = new Lazy<ISerializer>(() =>
-            new SerializerBuilder().WithNamingConvention(NamingConvention).Build());
+            new SerializerBuilder()
+                .WithNamingConvention(NamingConvention)
+                .ConfigureDefaultValuesHandling(DefaultValuesHandling.OmitDefaults)
+                .Build());
 
         private static readonly Lazy<ISerializer> SharedCloneSerializer = new Lazy<ISerializer>(() =>
             new SerializerBuilder()
                 .WithNamingConvention(NamingConvention)
-                .EmitDefaults()
                 .WithEventEmitter(next => new QuoteStringsEventEmitter(next))
                 .Build());
 
@@ -642,7 +644,7 @@ namespace Wobble.Configuration
 
         private static bool TryDeserializeScalar(YamlScalarNode scalar, Type type, out object result)
         {
-            if (!string.IsNullOrEmpty(scalar.Tag))
+            if (!scalar.Tag.IsEmpty)
             {
                 result = null;
                 return false;
