@@ -1,6 +1,7 @@
 using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using MonoGame.Extended;
 
 namespace Wobble.Graphics.Sprites
 {
@@ -37,34 +38,10 @@ namespace Wobble.Graphics.Sprites
     /// </summary>
     public class NineSliceSprite : Sprite
     {
-        private SliceMargins _margins;
-
-        private Rectangle _srcTopLeft, _srcTopCenter, _srcTopRight;
-        private Rectangle _srcMiddleLeft, _srcMiddleCenter, _srcMiddleRight;
-        private Rectangle _srcBottomLeft, _srcBottomCenter, _srcBottomRight;
-
-        public override Texture2D Image
-        {
-            get => base.Image;
-            set
-            {
-                base.Image = value;
-                RecalculateSourceRectangles();
-            }
-        }
-
         /// <summary>
-        ///     The margins defining how <see cref="Image"/> is divided.
+        ///     Texture margins in pixels, applied in local units before the sprite transform.
         /// </summary>
-        public SliceMargins Margins
-        {
-            get => _margins;
-            set
-            {
-                _margins = value;
-                RecalculateSourceRectangles();
-            }
-        }
+        public SliceMargins Margins { get; set; }
 
         public NineSliceSprite()
         {
@@ -72,77 +49,76 @@ namespace Wobble.Graphics.Sprites
 
         public NineSliceSprite(Texture2D texture, SliceMargins margins)
         {
-            _margins = margins;
+            Margins = margins;
             Image = texture;
         }
 
         public override void DrawToSpriteBatch()
         {
-            if (!Visible)
-                return;
-
-            // Derive the size from the rounded outer edges instead of truncating the position and size independently
-            // With a scaled parent, not doing this can leave the a pixel on the right or bottom uncovered
-            var x0 = (int)Math.Floor(ScreenRectangle.Left);
-            var y0 = (int)Math.Floor(ScreenRectangle.Top);
-            var x3 = (int)Math.Ceiling(ScreenRectangle.Right);
-            var y3 = (int)Math.Ceiling(ScreenRectangle.Bottom);
-            var width = Math.Max(0, x3 - x0);
-            var height = Math.Max(0, y3 - y0);
-            var leftWidth = Math.Min(Math.Max(0, _margins.Left), width);
-            var rightWidth = Math.Min(Math.Max(0, _margins.Right), width - leftWidth);
-            var centerWidth = width - leftWidth - rightWidth;
-            var topHeight = Math.Min(Math.Max(0, _margins.Top), height);
-            var bottomHeight = Math.Min(Math.Max(0, _margins.Bottom), height - topHeight);
-            var centerHeight = height - topHeight - bottomHeight;
-
-            var x1 = x0 + leftWidth;
-            var x2 = x1 + centerWidth;
-            var y1 = y0 + topHeight;
-            var y2 = y1 + centerHeight;
-            var spriteBatch = GameBase.Game.SpriteBatch;
-
-            DrawSlice(spriteBatch, new Rectangle(x0, y0, leftWidth, topHeight), _srcTopLeft);
-            DrawSlice(spriteBatch, new Rectangle(x1, y0, centerWidth, topHeight), _srcTopCenter);
-            DrawSlice(spriteBatch, new Rectangle(x2, y0, rightWidth, topHeight), _srcTopRight);
-            DrawSlice(spriteBatch, new Rectangle(x0, y1, leftWidth, centerHeight), _srcMiddleLeft);
-            DrawSlice(spriteBatch, new Rectangle(x1, y1, centerWidth, centerHeight), _srcMiddleCenter);
-            DrawSlice(spriteBatch, new Rectangle(x2, y1, rightWidth, centerHeight), _srcMiddleRight);
-            DrawSlice(spriteBatch, new Rectangle(x0, y2, leftWidth, bottomHeight), _srcBottomLeft);
-            DrawSlice(spriteBatch, new Rectangle(x1, y2, centerWidth, bottomHeight), _srcBottomCenter);
-            DrawSlice(spriteBatch, new Rectangle(x2, y2, rightWidth, bottomHeight), _srcBottomRight);
+            if (Visible)
+                DrawSlices(this, Margins);
         }
 
-        private void DrawSlice(SpriteBatch spriteBatch, Rectangle destination, Rectangle source)
+        internal static void DrawSlices(Sprite sprite, SliceMargins margins)
         {
-            if (destination.Width > 0 && destination.Height > 0 && source.Width > 0 && source.Height > 0)
-                spriteBatch.Draw(Image, destination, source, _color);
-        }
-
-        private void RecalculateSourceRectangles()
-        {
-            if (Image == null || Image.IsDisposed)
+            var size = sprite.RelativeRectangle;
+            if (size.Width <= 0 || size.Height <= 0)
                 return;
 
-            var left = Math.Min(Math.Max(0, _margins.Left), ImageWidth);
-            var right = Math.Min(Math.Max(0, _margins.Right), ImageWidth - left);
-            var centerWidth = ImageWidth - left - right;
-            var top = Math.Min(Math.Max(0, _margins.Top), ImageHeight);
-            var bottom = Math.Min(Math.Max(0, _margins.Bottom), ImageHeight - top);
-            var centerHeight = ImageHeight - top - bottom;
+            // Read the current atlas region even when it changed without an Image assignment.
+            var source = sprite.SourceRectangle ?? sprite.Image.Bounds;
+            var flipX = (sprite.SpriteEffect & SpriteEffects.FlipHorizontally) != 0;
+            var flipY = (sprite.SpriteEffect & SpriteEffects.FlipVertically) != 0;
+            Span<int> sx = stackalloc int[4];
+            Span<int> sy = stackalloc int[4];
+            Span<float> dx = stackalloc float[4];
+            Span<float> dy = stackalloc float[4];
+            DivideAxis(source.Width, size.Width, margins.Left, margins.Right, flipX, sx, dx);
+            DivideAxis(source.Height, size.Height, margins.Top, margins.Bottom, flipY, sy, dy);
 
-            var offsetX = ImageOffsetX;
-            var offsetY = ImageOffsetY;
+            for (var row = 0; row < 3; row++)
+            {
+                var v = flipY ? 2 - row : row;
+                if (sy[v] == sy[v + 1] || dy[row] == dy[row + 1])
+                    continue;
 
-            _srcTopLeft = new Rectangle(offsetX, offsetY, left, top);
-            _srcTopCenter = new Rectangle(offsetX + left, offsetY, centerWidth, top);
-            _srcTopRight = new Rectangle(offsetX + left + centerWidth, offsetY, right, top);
-            _srcMiddleLeft = new Rectangle(offsetX, offsetY + top, left, centerHeight);
-            _srcMiddleCenter = new Rectangle(offsetX + left, offsetY + top, centerWidth, centerHeight);
-            _srcMiddleRight = new Rectangle(offsetX + left + centerWidth, offsetY + top, right, centerHeight);
-            _srcBottomLeft = new Rectangle(offsetX, offsetY + top + centerHeight, left, bottom);
-            _srcBottomCenter = new Rectangle(offsetX + left, offsetY + top + centerHeight, centerWidth, bottom);
-            _srcBottomRight = new Rectangle(offsetX + left + centerWidth, offsetY + top + centerHeight, right, bottom);
+                for (var column = 0; column < 3; column++)
+                {
+                    var u = flipX ? 2 - column : column;
+                    if (sx[u] == sx[u + 1] || dx[column] == dx[column + 1])
+                        continue;
+
+                    var src = new Rectangle(source.X + sx[u], source.Y + sy[v],
+                        sx[u + 1] - sx[u], sy[v + 1] - sy[v]);
+                    var dst = new RectangleF(dx[column], dy[row],
+                        dx[column + 1] - dx[column], dy[row + 1] - dy[row]);
+                    sprite.DrawLocalRegion(sprite.Image, dst, src, sprite._color, sprite.SpriteEffect);
+                }
+            }
+        }
+
+        private static void DivideAxis(int pixels, float length, int first, int last, bool flip,
+            Span<int> source, Span<float> destination)
+        {
+            first = Math.Clamp(first, 0, pixels);
+            last = Math.Clamp(last, 0, pixels - first);
+            source[0] = 0;
+            source[1] = first;
+            source[2] = pixels - last;
+            source[3] = pixels;
+
+            // When there is no center texel, or the sprite is smaller than its corners,
+            // shrink or grow both margins together so the two edges meet without a gap.
+            destination[0] = 0;
+            destination[3] = length;
+            var edges = first + last;
+            if (edges >= length || edges == pixels)
+                destination[1] = destination[2] = length * (flip ? last : first) / edges;
+            else
+            {
+                destination[1] = flip ? last : first;
+                destination[2] = length - (flip ? first : last);
+            }
         }
     }
 }

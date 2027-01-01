@@ -259,6 +259,13 @@ namespace Wobble.Graphics.Sprites
             if (!Visible)
                 return;
 
+            var quad = GetDrawQuad();
+            GameBase.Game.SpriteBatch.DrawQuad(Image, quad.TopLeft, quad.TopRight, quad.BottomLeft,
+                quad.BottomRight, SourceRectangle, _color, SpriteEffect);
+        }
+
+        private Quad GetDrawQuad()
+        {
             ref readonly var quad = ref ScreenQuad;
             if (SnapToPixel && quad.IsAxisAligned)
             {
@@ -267,14 +274,73 @@ namespace Wobble.Graphics.Sprites
                 {
                     var pixel = quad.TopLeft * scale;
                     var offset = new Vector2(MathF.Round(pixel.X), MathF.Round(pixel.Y)) / scale - quad.TopLeft;
-                    GameBase.Game.SpriteBatch.DrawQuad(Image, quad.TopLeft + offset, quad.TopRight + offset,
-                        quad.BottomLeft + offset, quad.BottomRight + offset, SourceRectangle, _color, SpriteEffect);
-                    return;
+                    return new Quad(quad.TopLeft + offset, quad.TopRight + offset,
+                        quad.BottomLeft + offset, quad.BottomRight + offset);
                 }
             }
 
-            GameBase.Game.SpriteBatch.DrawQuad(Image, quad.TopLeft, quad.TopRight, quad.BottomLeft,
-                quad.BottomRight, SourceRectangle, _color, SpriteEffect);
+            return quad;
+        }
+
+        /// <summary>
+        ///     Draw part of a sprite in local layout units. Source coordinates are absolute texture
+        ///     pixels. Rotation is in radians about an offset from the region's top-left, in local units.
+        /// </summary>
+        protected internal void DrawLocalRegion(Texture2D texture, RectangleF localBounds, Rectangle? source,
+            Color color, SpriteEffects effects = SpriteEffects.None, float rotation = 0, Vector2 origin = default)
+        {
+            if (!TryGetLocalRegionQuad(localBounds, out var quad, rotation, origin))
+                return;
+
+            GameBase.Game.SpriteBatch.DrawQuad(texture, quad.TopLeft, quad.TopRight, quad.BottomLeft,
+                quad.BottomRight, source, color, effects);
+        }
+
+        /// <summary>
+        ///     Use the final sprite axes so sprite-only rotation, independent rotation and pixel
+        ///     snapping apply equally to every part. Rotate particles before applying parent shear.
+        /// </summary>
+        protected bool TryGetLocalRegionQuad(RectangleF bounds, out Quad region, float rotation = 0,
+            Vector2 origin = default)
+        {
+            var size = RelativeRectangle;
+            if (size.Width <= 0 || size.Height <= 0 || bounds.Width <= 0 || bounds.Height <= 0)
+            {
+                region = default;
+                return false;
+            }
+
+            var quad = GetDrawQuad();
+            if (rotation == 0 && bounds.X == 0 && bounds.Y == 0 &&
+                bounds.Width == size.Width && bounds.Height == size.Height)
+            {
+                region = quad;
+                return true;
+            }
+
+            var x = (quad.TopRight - quad.TopLeft) / size.Width;
+            var y = (quad.BottomLeft - quad.TopLeft) / size.Height;
+            var start = quad.TopLeft + x * bounds.X + y * bounds.Y;
+            if (rotation == 0)
+            {
+                // Evaluate shared tile edges from the same local coordinates to avoid cracks.
+                var rightEdge = quad.TopLeft + x * bounds.Right;
+                region = new Quad(start, rightEdge + y * bounds.Y,
+                    quad.TopLeft + x * bounds.X + y * bounds.Bottom, rightEdge + y * bounds.Bottom);
+                return true;
+            }
+
+            var (sin, cos) = MathF.SinCos(rotation);
+            var pivot = start + x * origin.X + y * origin.Y;
+            var rotatedX = x * cos + y * sin;
+            y = y * cos - x * sin;
+            x = rotatedX;
+            start = pivot - x * origin.X - y * origin.Y;
+
+            var right = x * bounds.Width;
+            var down = y * bounds.Height;
+            region = new Quad(start, start + right, start + down, start + right + down);
+            return true;
         }
 
         /// <inheritdoc />

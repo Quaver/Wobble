@@ -5,7 +5,6 @@ using Wobble.Graphics.Shaders;
 using Wobble.Graphics.Sprites;
 using Wobble.Graphics.Sprites.Text;
 using Wobble.Graphics.UI.Buttons;
-using Wobble.Window;
 
 namespace Wobble.Graphics.Buttons
 {
@@ -146,9 +145,6 @@ namespace Wobble.Graphics.Buttons
 
         private bool _useNineSlice;
         private SliceMargins _sliceMargins;
-        private Rectangle _srcTopLeft, _srcTopCenter, _srcTopRight;
-        private Rectangle _srcMiddleLeft, _srcMiddleCenter, _srcMiddleRight;
-        private Rectangle _srcBottomLeft, _srcBottomCenter, _srcBottomRight;
 
         private float CollapsedWidth { get; set; }
 
@@ -308,13 +304,8 @@ namespace Wobble.Graphics.Buttons
 
             var graphicsDevice = GameBase.Game.GraphicsDevice;
             var previousScissorRectangle = graphicsDevice.ScissorRectangle;
-            var widthScale = GameBase.Game.Graphics.PreferredBackBufferWidth / WindowManager.Width;
-            var heightScale = GameBase.Game.Graphics.PreferredBackBufferHeight / WindowManager.Height;
-            var buttonRectangle = new Rectangle(
-                (int) (ScreenRectangle.X * widthScale),
-                (int) (ScreenRectangle.Y * heightScale),
-                (int) Math.Ceiling(ScreenRectangle.Width * widthScale),
-                (int) Math.Ceiling(ScreenRectangle.Height * heightScale));
+            // A scissor is axis-aligned. Enclose all four corners during hover expansion.
+            var buttonRectangle = SpriteBatchOptions.ToBackBufferRectangle(ScreenMinimumBoundingRectangle);
 
             graphicsDevice.ScissorRectangle = Rectangle.Intersect(previousScissorRectangle, buttonRectangle);
             SpriteBatchOptions = HoverClipSpriteBatchOptions;
@@ -330,69 +321,10 @@ namespace Wobble.Graphics.Buttons
             if (!Visible)
                 return;
 
-            if (!_useNineSlice || SpriteOverallRotation != 0f || SpriteEffect != SpriteEffects.None)
-            {
+            if (_useNineSlice)
+                NineSliceSprite.DrawSlices(this, _sliceMargins);
+            else
                 base.DrawToSpriteBatch();
-                return;
-            }
-
-            var x0 = (int) Math.Floor(ScreenRectangle.Left);
-            var y0 = (int) Math.Floor(ScreenRectangle.Top);
-            var x3 = (int) Math.Ceiling(ScreenRectangle.Right);
-            var y3 = (int) Math.Ceiling(ScreenRectangle.Bottom);
-            var width = Math.Max(0, x3 - x0);
-            var height = Math.Max(0, y3 - y0);
-            var leftWidth = Math.Min(Math.Max(0, _sliceMargins.Left), width);
-            var rightWidth = Math.Min(Math.Max(0, _sliceMargins.Right), width - leftWidth);
-            var centerWidth = width - leftWidth - rightWidth;
-            var topHeight = Math.Min(Math.Max(0, _sliceMargins.Top), height);
-            var bottomHeight = Math.Min(Math.Max(0, _sliceMargins.Bottom), height - topHeight);
-            var centerHeight = height - topHeight - bottomHeight;
-
-            var x1 = x0 + leftWidth;
-            var x2 = x1 + centerWidth;
-            var y1 = y0 + topHeight;
-            var y2 = y1 + centerHeight;
-            var spriteBatch = GameBase.Game.SpriteBatch;
-
-            DrawSlice(spriteBatch, new Rectangle(x0, y0, leftWidth, topHeight), _srcTopLeft);
-            DrawSlice(spriteBatch, new Rectangle(x1, y0, centerWidth, topHeight), _srcTopCenter);
-            DrawSlice(spriteBatch, new Rectangle(x2, y0, rightWidth, topHeight), _srcTopRight);
-            DrawSlice(spriteBatch, new Rectangle(x0, y1, leftWidth, centerHeight), _srcMiddleLeft);
-            DrawSlice(spriteBatch, new Rectangle(x1, y1, centerWidth, centerHeight), _srcMiddleCenter);
-            DrawSlice(spriteBatch, new Rectangle(x2, y1, rightWidth, centerHeight), _srcMiddleRight);
-            DrawSlice(spriteBatch, new Rectangle(x0, y2, leftWidth, bottomHeight), _srcBottomLeft);
-            DrawSlice(spriteBatch, new Rectangle(x1, y2, centerWidth, bottomHeight), _srcBottomCenter);
-            DrawSlice(spriteBatch, new Rectangle(x2, y2, rightWidth, bottomHeight), _srcBottomRight);
-        }
-
-        private void DrawSlice(SpriteBatch spriteBatch, Rectangle destination, Rectangle source)
-        {
-            if (destination.Width > 0 && destination.Height > 0 && source.Width > 0 && source.Height > 0)
-                spriteBatch.Draw(Image, destination, source, _color);
-        }
-
-        private void RecalculateSliceSourceRectangles(Texture2D texture)
-        {
-            if (texture == null || texture.IsDisposed)
-                return;
-
-            var left = Math.Min(Math.Max(0, _sliceMargins.Left), texture.Width);
-            var right = Math.Min(Math.Max(0, _sliceMargins.Right), texture.Width - left);
-            var centerWidth = texture.Width - left - right;
-            var top = Math.Min(Math.Max(0, _sliceMargins.Top), texture.Height);
-            var bottom = Math.Min(Math.Max(0, _sliceMargins.Bottom), texture.Height - top);
-            var centerHeight = texture.Height - top - bottom;
-
-            _srcTopLeft = new Rectangle(0, 0, left, top);
-            _srcTopCenter = new Rectangle(left, 0, centerWidth, top);
-            _srcTopRight = new Rectangle(left + centerWidth, 0, right, top);
-            _srcMiddleLeft = new Rectangle(0, top, left, centerHeight);
-            _srcMiddleCenter = new Rectangle(left, top, centerWidth, centerHeight);
-            _srcMiddleRight = new Rectangle(left + centerWidth, top, right, centerHeight);
-            _srcBottomLeft = new Rectangle(0, top + centerHeight, left, bottom);
-            _srcBottomCenter = new Rectangle(left, top + centerHeight, centerWidth, bottom);
-            _srcBottomRight = new Rectangle(left + centerWidth, top + centerHeight, right, bottom);
         }
 
         private void UpdateBackgroundTexture()
@@ -431,35 +363,18 @@ namespace Wobble.Graphics.Buttons
 
             if (canSlice && texture.Width == textureWidth && texture.Height == textureHeight)
             {
-                var margins = new SliceMargins(
+                _sliceMargins = new SliceMargins(
                     sliceHorizontal ? leftMargin : 0,
                     sliceHorizontal ? rightMargin : 0,
                     sliceVertical ? topMargin : 0,
                     sliceVertical ? bottomMargin : 0);
-
-                var sameTexture = Image == texture;
-                var sameMargins = _useNineSlice &&
-                                  _sliceMargins.Left == margins.Left &&
-                                  _sliceMargins.Right == margins.Right &&
-                                  _sliceMargins.Top == margins.Top &&
-                                  _sliceMargins.Bottom == margins.Bottom;
-
                 _useNineSlice = true;
-                _sliceMargins = margins;
-
-                if (!sameTexture)
-                    Image = texture;
-
-                if (!sameTexture || !sameMargins)
-                    RecalculateSliceSourceRectangles(texture);
             }
             else
-            {
                 _useNineSlice = false;
 
-                if (Image != texture)
-                    Image = texture;
-            }
+            if (Image != texture)
+                Image = texture;
         }
 
         /// <inheritdoc />

@@ -617,18 +617,7 @@ namespace Wobble.Graphics.UI.Navigation
             var sourceRectangle = source ?? new Rectangle(0, 0, ImageWidth, ImageHeight);
             sourceRectangle.Offset(ImageOffsetX, ImageOffsetY);
 
-            var sourceWidth = sourceRectangle.Width;
-            var sourceHeight = sourceRectangle.Height;
-            var pivotPosition = new Vector2(Width * Pivot.X, Height * Pivot.Y);
-            var origin = new Vector2(
-                sourceWidth * (pivotPosition.X - localBounds.X) / localBounds.Width,
-                sourceHeight * (pivotPosition.Y - localBounds.Y) / localBounds.Height);
-            var destination = new RectangleF(RenderRectangle.Position,
-                new Size2(localBounds.Width * RenderRectangle.Width / Width,
-                    localBounds.Height * RenderRectangle.Height / Height));
-
-            GameBase.Game.SpriteBatch.Draw(Image, destination, sourceRectangle, _color, SpriteOverallRotation, origin,
-                SpriteEffect, 0f);
+            DrawLocalRegion(Image, localBounds, sourceRectangle, _color, SpriteEffect);
         }
 
         private bool GradientTextureMatchesRenderSize() => _generatedGradientTexture != null &&
