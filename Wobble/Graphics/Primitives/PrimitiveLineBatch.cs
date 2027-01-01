@@ -27,6 +27,9 @@ namespace Wobble.Graphics.Primitives
             Thickness = thickness;
         }
 
+        // The endpoints are independent of the sprite's layout size.
+        protected override bool IntersectsViewport() => true;
+
         /// <inheritdoc />
         /// <summary>
         /// </summary>

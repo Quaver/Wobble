@@ -115,8 +115,7 @@ namespace Wobble.Graphics.UI.Tooltips
             {
                 var binding = BindingSnapshot[i];
                 if (binding.Disposed || !IsEligible(binding.Target) ||
-                    !GraphicsHelper.RectangleContains(binding.Target.ScreenMinimumBoundingRectangle,
-                        MouseManager.CurrentState.Position))
+                    !binding.Target.IsHovered())
                     continue;
 
                 if (hovered == null || binding.Target.DrawOrder > hovered.Target.DrawOrder)
@@ -163,8 +162,7 @@ namespace Wobble.Graphics.UI.Tooltips
                     return false;
 
                 if (parent is ScrollContainer scrollContainer &&
-                    !GraphicsHelper.RectangleContains(scrollContainer.ScreenRectangle,
-                        MouseManager.CurrentState.Position))
+                    !scrollContainer.IsHovered())
                 {
                     return false;
                 }

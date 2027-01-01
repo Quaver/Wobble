@@ -204,12 +204,8 @@ namespace Wobble.Graphics.Sprites
         public float SpriteOverallRotation => SpriteRotation + (IndependentRotation ? Rotation : AbsoluteRotation);
 
         /// <inheritdoc />
-        /// <summary>
-        ///     Draws the sprite to the screen.
-        /// </summary>
-        public override void Draw(GameTime gameTime)
+        protected override void DrawSelf()
         {
-            EnsureGeometry();
             // If there is no image set, create a dummy 1px one.
             if (Image == null || Image.IsDisposed)
                 Image = WobbleAssets.WhiteBox;
@@ -253,8 +249,6 @@ namespace Wobble.Graphics.Sprites
                     DrawToSpriteBatch();
                 }
             }
-
-            base.Draw(gameTime);
         }
 
         /// <inheritdoc />

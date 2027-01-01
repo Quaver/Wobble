@@ -40,6 +40,34 @@ namespace Wobble.Graphics
             MathF.Abs(TopRight.Y - TopLeft.Y) < AxisAlignEpsilon &&
             MathF.Abs(BottomLeft.X - TopLeft.X) < AxisAlignEpsilon;
 
+        /// <summary>
+        ///     Test a screen point against the affine parallelogram, including its edges.
+        ///     A collapsed quad has no clickable area.
+        /// </summary>
+        public bool Contains(Vector2 point) => Contains(point, Bounds);
+
+        internal bool Contains(Vector2 point, RectangleF bounds)
+        {
+            if (!GraphicsHelper.RectangleContains(bounds, point) || bounds.Width <= 0 || bounds.Height <= 0)
+                return false;
+
+            var x = TopRight - TopLeft;
+            var y = BottomLeft - TopLeft;
+            if (x.Y == 0 && y.X == 0)
+                return x.X != 0 && y.Y != 0;
+
+            // Compare signed areas directly to avoid division. A reflection reverses both signs.
+            var delta = point - TopLeft;
+            var det = Cross(x, y);
+            var u = Cross(delta, y);
+            var v = Cross(x, delta);
+            return det > 0
+                ? u >= 0 && u <= det && v >= 0 && v <= det
+                : det < 0 && u <= 0 && u >= det && v <= 0 && v >= det;
+        }
+
+        private static double Cross(Vector2 a, Vector2 b) => (double)a.X * b.Y - (double)a.Y * b.X;
+
         public RectangleF Bounds
         {
             get

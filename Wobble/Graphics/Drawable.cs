@@ -466,6 +466,40 @@ namespace Wobble.Graphics
 
         public Vector2 LocalToScreen(Vector2 point) => WorldTransform.Transform(point);
 
+        private Matrix2 _screenToLocal;
+        private bool _inverseReady;
+
+        /// <summary>
+        ///     Convert a screen point to layout coordinates. Sprite-only rotation affects
+        ///     hit testing but does not change the coordinate system inherited by children.
+        /// </summary>
+        public bool TryScreenToLocal(Vector2 point, out Vector2 localPoint)
+        {
+            EnsureGeometry();
+            if (!_inverseReady)
+            {
+                // A zero scale anywhere in the hierarchy collapses an axis, even when
+                // floating-point rounding leaves a tiny nonzero determinant.
+                var determinant = _worldTransform.Determinant();
+                if (_absoluteScale.X == 0 || _absoluteScale.Y == 0 || determinant == 0 || !float.IsFinite(determinant))
+                {
+                    localPoint = default;
+                    return false;
+                }
+
+                Matrix2.Invert(ref _worldTransform, out _screenToLocal);
+                _inverseReady = true;
+            }
+
+            localPoint = _screenToLocal.Transform(point);
+            if (float.IsFinite(localPoint.X) && float.IsFinite(localPoint.Y))
+                return true;
+
+            localPoint = default;
+            return false;
+        }
+
+
         /// <summary>
         ///     Cached geometry shared by rendering and culling. Sprite-only rotation does not affect children.
         /// </summary>
@@ -630,16 +664,36 @@ namespace Wobble.Graphics
             }
         }
 
-        /// <inheritdoc />
         /// <summary>
+        ///     Only opt in when children cannot extend beyond their parent's bounds.
         /// </summary>
-        /// <param name="gameTime"></param>
+        protected virtual bool CullChildrenWhenOffscreen => false;
+
+        /// <summary>
+        ///     Custom primitives whose vertices extend beyond the layout quad can override this.
+        /// </summary>
+        protected virtual bool IntersectsViewport()
+        {
+            var bounds = ScreenMinimumBoundingRectangle;
+            return bounds.Right > 0 && bounds.Bottom > 0 &&
+                   bounds.Left < WindowManager.Width && bounds.Top < WindowManager.Height;
+        }
+
+        /// <summary>
+        ///     Submit this node's graphics before visiting its children.
+        /// </summary>
+        protected virtual void DrawSelf() { }
+
+        /// <inheritdoc />
         public virtual void Draw(GameTime gameTime)
         {
             if (!Visible)
                 return;
 
-            if (!RectangleF.Intersects(ScreenMinimumBoundingRectangle, new RectangleF(0, 0, WindowManager.Width, WindowManager.Height)) && !DrawIfOffScreen)
+            EnsureGeometry();
+            if (DrawIfOffScreen || IntersectsViewport())
+                DrawSelf();
+            else if (Children.Count == 0 || CullChildrenWhenOffscreen)
                 return;
 
             // Draw the children and set their order.
@@ -694,14 +748,7 @@ namespace Wobble.Graphics
             if (Border != null)
                 return;
 
-            var border = new PrimitiveLineBatch(new List<Vector2>()
-            {
-                new Vector2(0, 0),
-                new Vector2(Width, 0),
-                new Vector2(Width, Height),
-                new Vector2(0, Height),
-                new Vector2(0, 0)
-            }, thickness)
+            var border = new PrimitiveLineBatch(new List<Vector2>(5), thickness)
             {
                 Alignment = Alignment.TopLeft,
                 Tint = color,
@@ -709,6 +756,22 @@ namespace Wobble.Graphics
             };
             Border = border;
             border.Parent = this;
+            UpdateBorder();
+        }
+
+        private void UpdateBorder()
+        {
+            // PrimitiveLineBatch adds its parent's layout origin to the points.
+            // SpriteRotation can move every corner relative to that origin.
+            ref readonly var quad = ref ScreenQuad;
+            var offset = _worldTransform.Translation;
+            var points = Border.Points;
+            points.Clear();
+            points.Add(quad.TopLeft - offset);
+            points.Add(quad.TopRight - offset);
+            points.Add(quad.BottomRight - offset);
+            points.Add(quad.BottomLeft - offset);
+            points.Add(points[0]);
         }
 
         /// <inheritdoc />
@@ -791,24 +854,13 @@ namespace Wobble.Graphics
             }
 
             // Alignment and the parent matrix must both be current before projecting corners.
+            _inverseReady = false;
             RecalculateTransformMatrix();
 
             RecalculateScreenQuad();
 
             if (Border != null)
-            {
-                // PrimitiveLineBatch adds the transformed top-left to its points.
-                var offset = _worldTransform.Translation;
-                var bounds = ScreenMinimumBoundingRectangle;
-                Border.Points = new List<Vector2>
-                {
-                    new Vector2(bounds.Left, bounds.Top) - offset,
-                    new Vector2(bounds.Right, bounds.Top) - offset,
-                    new Vector2(bounds.Right, bounds.Bottom) - offset,
-                    new Vector2(bounds.Left, bounds.Bottom) - offset,
-                    new Vector2(bounds.Left, bounds.Top) - offset
-                };
-            }
+                UpdateBorder();
 
             // Raise recalculated event.
             OnRectangleRecalculated();
@@ -1004,7 +1056,17 @@ namespace Wobble.Graphics
         ///     Returns if the Drawable is currently hovered
         /// </summary>
         /// <returns></returns>
-        public bool IsHovered() => GraphicsHelper.RectangleContains(ScreenRectangle, MouseManager.CurrentState.Position);
+        public bool IsHovered() => Contains(MouseManager.CurrentState.Position);
+
+        /// <summary>
+        ///     Test the final rendered quad, including any sprite-only rotation.
+        /// </summary>
+        public virtual bool Contains(Vector2 screenPosition)
+        {
+            EnsureGeometry();
+            return _absoluteScale.X != 0 && _absoluteScale.Y != 0 &&
+                   _screenQuad.Contains(screenPosition, _screenMinimumBoundingRectangle);
+        }
 
         /// <summary>
         ///     Removes all previously scheduled updates, and schedules a new one to run in the next frame
