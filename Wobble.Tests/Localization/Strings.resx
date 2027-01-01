@@ -78,6 +78,9 @@
   <data name="Screen_DrawableScaling" xml:space="preserve">
     <value>Drawable Scaling</value>
   </data>
+  <data name="Screen_Affine" xml:space="preserve">
+    <value>Affine Transforms</value>
+  </data>
   <data name="Screen_DrawingSprites" xml:space="preserve">
     <value>Drawing Sprites</value>
   </data>

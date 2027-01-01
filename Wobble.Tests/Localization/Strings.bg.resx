@@ -51,6 +51,9 @@
     <data name="Screen_DrawableScaling" xml:space="preserve">
         <value>Мащабиране</value>
     </data>
+    <data name="Screen_Affine" xml:space="preserve">
+        <value>Афинни трансформации</value>
+    </data>
     <data name="Screen_DrawingSprites" xml:space="preserve">
         <value>Рисуване на спрайтове</value>
     </data>

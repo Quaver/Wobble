@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Wobble.Screens;
+using Wobble.Tests.Screens.Tests.Affine;
 using Wobble.Tests.Screens.Tests.Audio;
 using Wobble.Tests.Screens.Tests.Background;
 using Wobble.Tests.Screens.Tests.BlurContainer;
@@ -74,6 +75,7 @@ namespace Wobble.Tests.Screens.Selection
 
         public static readonly IReadOnlyList<TestScreenDescriptor> Screens = new[]
         {
+            new TestScreenDescriptor(Rendering, "Screen_Affine", () => new TestAffineScreen()),
             new TestScreenDescriptor(Rendering, "Screen_DrawingSprites", () => new TestDrawingSpritesScreen()),
             new TestScreenDescriptor(Rendering, "Screen_Background", () => new TestBackgroundImageScreen()),
             new TestScreenDescriptor(Rendering, "Screen_BlurContainer", () => new TestBlurContainerScreen()),
