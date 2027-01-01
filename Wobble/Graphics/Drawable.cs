@@ -588,7 +588,7 @@ namespace Wobble.Graphics
                     Children[i].Update(gameTime);
                 }
                 // Handle
-                catch (ArgumentOutOfRangeException e)
+                catch (ArgumentOutOfRangeException)
                 {
                     // In the event that a child was updated but the list was somehow modified
                     // just break out of the loop for now.

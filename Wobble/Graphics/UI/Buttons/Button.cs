@@ -50,7 +50,7 @@ namespace Wobble.Graphics.UI.Buttons
         ///     Returns true if the mouse is truly hovering over the button
         ///     and this button is the top layered one.
         /// </summary>
-        public bool IsHovered { get; private set; }
+        public new bool IsHovered { get; private set; }
 
         /// <summary>
         ///     Keeps track of if the button is just hovered;no matter the draw order.

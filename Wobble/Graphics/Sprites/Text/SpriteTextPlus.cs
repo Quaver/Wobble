@@ -98,7 +98,7 @@ namespace Wobble.Graphics.Sprites.Text
         ///     The tint this QuaverSprite will inherit.
         /// </summary>
         private Color _tint = Color.White;
-        public Color Tint
+        public override Color Tint
         {
             get => _tint;
             set
