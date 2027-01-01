@@ -381,9 +381,9 @@ namespace Wobble.Graphics.Sprites
                 // Keep the pivot attached to the parent but orient the image in screen space.
                 var pivot = new Vector2(width, height) * Pivot;
                 var center = LocalToScreen(pivot);
-                var rotation = Rotation + SpriteRotation;
-                var x = new Vector2(width * AbsoluteScale.X, 0).Rotate(rotation);
-                var y = new Vector2(0, height * AbsoluteScale.Y).Rotate(rotation);
+                var (sin, cos) = MathF.SinCos(Rotation + SpriteRotation);
+                var x = new Vector2(cos, sin) * (width * AbsoluteScale.X);
+                var y = new Vector2(-sin, cos) * (height * AbsoluteScale.Y);
                 var tl = center - x * Pivot.X - y * Pivot.Y;
                 return new Quad(tl, tl + x, tl + y, tl + x + y);
             }
