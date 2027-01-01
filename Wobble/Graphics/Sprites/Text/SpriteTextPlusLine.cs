@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
-using MonoGame.Extended;
 using Wobble.Assets;
 using Wobble.Logging;
 using Wobble.Window;
@@ -113,6 +112,7 @@ namespace Wobble.Graphics.Sprites.Text
         /// <param name="size"></param>
         public SpriteTextPlusLine(WobbleFontStore font, string text, float size = 0)
         {
+            SnapToPixel = true;
             _scale = GetRenderScale();
 
             _raw = new SpriteTextPlusLineRaw(font, text, size * _scale)
@@ -200,30 +200,6 @@ namespace Wobble.Graphics.Sprites.Text
 #endif
 
             base.DrawToSpriteBatch();
-        }
-
-        /// <summary>
-        ///     Round the position to align with pixels exactly.
-        /// </summary>
-        protected override void OnRectangleRecalculated()
-        {
-            // Update the render rectangle.
-            var x = ScreenRectangle.X;
-            var y = ScreenRectangle.Y;
-
-            if (Rotation == 0)
-            {
-                // Round the coordinates. Not rounding the coordinates means bad text.
-                var pixelX = (int) (x * WindowManager.ScreenScale.X);
-                var pixelY = (int) (y * WindowManager.ScreenScale.Y);
-
-                x = pixelX / WindowManager.ScreenScale.X;
-                y = pixelY / WindowManager.ScreenScale.Y;
-            }
-
-            // Add Width / 2 and Height / 2 to X, Y because that's what Origin is set to (in the Image setter).
-            RenderRectangle = new RectangleF(x + ScreenRectangle.Width / 2f, y + ScreenRectangle.Height / 2f,
-                ScreenRectangle.Width, ScreenRectangle.Height);
         }
 
         /// <summary>

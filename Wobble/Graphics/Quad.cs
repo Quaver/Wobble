@@ -1,3 +1,4 @@
+using System;
 using Microsoft.Xna.Framework;
 using MonoGame.Extended;
 
@@ -12,6 +13,8 @@ namespace Wobble.Graphics
         public readonly Vector2 TopRight;
         public readonly Vector2 BottomLeft;
         public readonly Vector2 BottomRight;
+
+        private const float AxisAlignEpsilon = 0.0001f;
 
         public Quad(Vector2 topLeft, Vector2 topRight, Vector2 bottomLeft, Vector2 bottomRight)
         {
@@ -30,12 +33,21 @@ namespace Wobble.Graphics
             return new Quad(tl, tr, bl, br);
         }
 
+        /// <summary>
+        ///     Test the transformed edges. Opposite rotation angles can still leave shear.
+        /// </summary>
+        public bool IsAxisAligned =>
+            MathF.Abs(TopRight.Y - TopLeft.Y) < AxisAlignEpsilon &&
+            MathF.Abs(BottomLeft.X - TopLeft.X) < AxisAlignEpsilon;
+
         public RectangleF Bounds
         {
             get
             {
-                var min = Vector2.Min(Vector2.Min(TopLeft, TopRight), Vector2.Min(BottomLeft, BottomRight));
-                var max = Vector2.Max(Vector2.Max(TopLeft, TopRight), Vector2.Max(BottomLeft, BottomRight));
+                var min = Vector2.Min(Vector2.Min(TopLeft, TopRight),
+                    Vector2.Min(BottomLeft, BottomRight));
+                var max = Vector2.Max(Vector2.Max(TopLeft, TopRight),
+                    Vector2.Max(BottomLeft, BottomRight));
                 return new RectangleF(min.X, min.Y, max.X - min.X, max.Y - min.Y);
             }
         }

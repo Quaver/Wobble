@@ -63,7 +63,7 @@ namespace Wobble.Graphics
                             Children[Children.Count - 1].Destroy();
                     }
 
-                    RecalculateRectangles();
+                    InvalidateGeometry();
                     return;
                 }
 
@@ -88,9 +88,9 @@ namespace Wobble.Graphics
                 }
 
                 _parent = value;
+                InvalidateGeometry();
                 previousParent?.OnChildRemoved(this);
                 value?.OnChildAdded(this);
-                RecalculateRectangles();
             }
         }
 
@@ -130,12 +130,22 @@ namespace Wobble.Graphics
         /// <summary>
         ///     The drawable's rectangle relative to the entire screen.
         /// </summary>
-        public RectangleF ScreenRectangle { get; private set; } = new RectangleF();
+        public RectangleF ScreenRectangle
+        {
+            get { EnsureGeometry(); return _screenRectangle; }
+        }
+
+        private RectangleF _screenRectangle;
 
         /// <summary>
         ///     The rectangle relative to the drawable's parent.
         /// </summary>
-        public RectangleF RelativeRectangle { get; private set; }
+        public RectangleF RelativeRectangle
+        {
+            get { EnsureGeometry(); return _relativeRectangle; }
+        }
+
+        private RectangleF _relativeRectangle;
 
         /// <summary>
         ///     If outside this region, this will not be drawed.
@@ -151,7 +161,12 @@ namespace Wobble.Graphics
         /// <summary>
         ///     The bounding box of the drawable relative to the entire screen.
         /// </summary>
-        public RectangleF ScreenMinimumBoundingRectangle { get; private set; } = new RectangleF();
+        public RectangleF ScreenMinimumBoundingRectangle
+        {
+            get { EnsureGeometry(); return _screenMinimumBoundingRectangle; }
+        }
+
+        private RectangleF _screenMinimumBoundingRectangle;
 
         /// <summary>
         ///     The total width of the drawable, considering the width scale
@@ -173,7 +188,7 @@ namespace Wobble.Graphics
         /// </summary>
         public RectangleF AlignedRelativeRectangle
         {
-            get => _alignedRelativeRectangle;
+            get { EnsureGeometry(); return _alignedRelativeRectangle; }
             private set
             {
                 _alignedRelativeRectangle = value;
@@ -209,7 +224,7 @@ namespace Wobble.Graphics
             set
             {
                 _position = value;
-                RecalculateRectangles();
+                InvalidateGeometry();
             }
         }
 
@@ -228,7 +243,7 @@ namespace Wobble.Graphics
                 var height = MathHelper.Clamp(value.Y.Value, 0, int.MaxValue);
 
                 _size = new ScalableVector2(width, height, value.X.Scale, value.Y.Scale);
-                RecalculateRectangles();
+                InvalidateGeometry();
                 SizeChanged?.Invoke(this, value);
             }
         }
@@ -325,7 +340,6 @@ namespace Wobble.Graphics
             set
             {
                 Size = new ScalableVector2(Size.X.Value, Size.Y.Value, Size.X.Scale, value);
-                RecalculateRectangles();
             }
         }
 
@@ -337,11 +351,17 @@ namespace Wobble.Graphics
             set
             {
                 _scale = value;
-                RecalculateRectangles();
+                InvalidateGeometry();
             }
         }
 
-        public Vector2 AbsoluteScale { get; private set; }
+        public Vector2 AbsoluteScale
+        {
+            get { EnsureGeometry(); return _absoluteScale; }
+        }
+
+        private Vector2 _absoluteScale;
+
         /// <summary>
         ///     The alignment of the object.
         /// </summary>
@@ -352,7 +372,7 @@ namespace Wobble.Graphics
             set
             {
                 _alignment = value;
-                RecalculateRectangles();
+                InvalidateGeometry();
             }
         }
 
@@ -408,7 +428,7 @@ namespace Wobble.Graphics
             set
             {
                 _pivot = value;
-                RecalculateRectangles();
+                InvalidateGeometry();
             }
         }
 
@@ -422,11 +442,16 @@ namespace Wobble.Graphics
             set
             {
                 _rotation = value;
-                RecalculateRectangles();
+                InvalidateGeometry();
             }
         }
 
-        public float AbsoluteRotation { get; private set; }
+        public float AbsoluteRotation
+        {
+            get { EnsureGeometry(); return _absoluteRotation; }
+        }
+
+        private float _absoluteRotation;
 
         private Matrix2 _worldTransform = Matrix2.Identity;
         private Quad _screenQuad;
@@ -434,14 +459,20 @@ namespace Wobble.Graphics
         /// <summary>
         ///     Maps local coordinates to virtual screen coordinates, including the full ancestor transform.
         /// </summary>
-        public ref readonly Matrix2 WorldTransform => ref _worldTransform;
+        public ref readonly Matrix2 WorldTransform
+        {
+            get { EnsureGeometry(); return ref _worldTransform; }
+        }
 
-        public Vector2 LocalToScreen(Vector2 point) => _worldTransform.Transform(point);
+        public Vector2 LocalToScreen(Vector2 point) => WorldTransform.Transform(point);
 
         /// <summary>
         ///     Cached geometry shared by rendering and culling. Sprite-only rotation does not affect children.
         /// </summary>
-        public ref readonly Quad ScreenQuad => ref _screenQuad;
+        public ref readonly Quad ScreenQuad
+        {
+            get { EnsureGeometry(); return ref _screenQuad; }
+        }
 
         /// <summary>
         ///     Determines if the object is going to get drawn.
@@ -559,15 +590,13 @@ namespace Wobble.Graphics
         protected virtual Quad CalculateScreenQuad() =>
             Quad.FromTransform(_worldTransform, RelativeRectangle.Width, RelativeRectangle.Height);
 
-        protected void RecalculateScreenQuad()
+        private void RecalculateScreenQuad()
         {
             _screenQuad = CalculateScreenQuad();
-            ScreenMinimumBoundingRectangle = _screenQuad.Bounds;
+            _screenMinimumBoundingRectangle = _screenQuad.Bounds;
         }
+
         /// <inheritdoc />
-        /// <summary>
-        /// </summary>
-        /// <param name="gameTime"></param>
         public virtual void Update(GameTime gameTime)
         {
             if (!Visible && !UpdateWhenInvisible)
@@ -575,6 +604,7 @@ namespace Wobble.Graphics
 
             RunScheduledUpdates();
             PerformTransformations(gameTime);
+            EnsureGeometry();
 
             // Update all of the contained children.
             for (var i = Children.Count - 1; i >= 0; i--)
@@ -700,16 +730,42 @@ namespace Wobble.Graphics
             ChildDrawRectangleMask = DrawRectangleMask;
         }
 
+        private bool _geometryDirty = true;
+
         /// <summary>
-        ///     Recalculates the local and global rectangles of the object. Makes sure that the position
-        ///     and sizes are relative to the parent if the drawable has one.
+        ///     Mark the subtree once per change batch. A dirty node always has dirty descendants,
+        ///     so additional writes before a read do not walk the subtree again.
         /// </summary>
-        protected void RecalculateRectangles()
+        protected void InvalidateGeometry()
         {
-            // Update AbsoluteRotation
-            AbsoluteRotation = (Parent?.AbsoluteRotation ?? 0) + Rotation;
-            AbsoluteScale = (Parent?.AbsoluteScale ?? Vector2.One) * Scale;
-        
+            if (_geometryDirty)
+                return;
+
+            _geometryDirty = true;
+            foreach (var child in Children)
+                child.InvalidateGeometry();
+        }
+
+        /// <summary>
+        ///     A layout read resolves only the dirty path to this node. Update also resolves
+        ///     pending work before child updates so layout callbacks run without a draw.
+        /// </summary>
+        protected void EnsureGeometry()
+        {
+            if (!_geometryDirty)
+                return;
+
+            Parent?.EnsureGeometry();
+            // A parent's layout callback can already have measured this child.
+            if (!_geometryDirty)
+                return;
+
+            // The calculations below read our own properties. Clear the flag first so
+            // those reads are cheap and callbacks can invalidate geometry again.
+            _geometryDirty = false;
+            _absoluteRotation = (Parent?.AbsoluteRotation ?? 0) + Rotation;
+            _absoluteScale = (Parent?.AbsoluteScale ?? Vector2.One) * Scale;
+
             RecalculateDrawMask();
 
             // Make it relative to the parent.
@@ -718,12 +774,12 @@ namespace Wobble.Graphics
             var x = Position.X.Value;
             var y = Position.Y.Value;
 
-            RelativeRectangle = new RectangleF(x, y, width, height);
+            _relativeRectangle = new RectangleF(x, y, width, height);
             if (Parent != null)
             {
                 AlignedRelativeRectangle =
                     GraphicsHelper.AlignRect(Alignment, RelativeRectangle, Parent.RelativeRectangle, true);
-                ScreenRectangle = GraphicsHelper.Transform(_scaledAlignedRelativeRectangle,
+                _screenRectangle = GraphicsHelper.Transform(_scaledAlignedRelativeRectangle,
                     Parent._worldTransform, Parent.AbsoluteScale);
             }
             // Make it relative to the screen size.
@@ -731,13 +787,10 @@ namespace Wobble.Graphics
             {
                 AlignedRelativeRectangle =
                     GraphicsHelper.AlignRect(Alignment, RelativeRectangle, WindowManager.Rectangle, true);
-                ScreenRectangle = GraphicsHelper.Offset(_scaledAlignedRelativeRectangle, WindowManager.Rectangle);
+                _screenRectangle = GraphicsHelper.Offset(_scaledAlignedRelativeRectangle, WindowManager.Rectangle);
             }
 
-            // Update the matrix, now that we have AlignedRelativeRectangle calculated
-            // Note that this calculation of AlignedRelativeRectangle and ScreenRectangle relies on the parent's
-            // transform, and the parent's matrices are calculated before RecalculateRectangles() is called, had there
-            // been an update to the parent.
+            // Alignment and the parent matrix must both be current before projecting corners.
             RecalculateTransformMatrix();
 
             RecalculateScreenQuad();
@@ -757,9 +810,6 @@ namespace Wobble.Graphics
                 };
             }
 
-            for (var i = 0; i < Children.Count; i++)
-                Children[i].RecalculateRectangles();
-
             // Raise recalculated event.
             OnRectangleRecalculated();
         }
@@ -769,7 +819,8 @@ namespace Wobble.Graphics
         public abstract void DrawToSpriteBatch();
 
         /// <summary>
-        ///
+        ///     Called when geometry is resolved by a read or update. Several writes can
+        ///     produce a single callback. Children are resolved independently.
         /// </summary>
         protected virtual void OnRectangleRecalculated()
         {

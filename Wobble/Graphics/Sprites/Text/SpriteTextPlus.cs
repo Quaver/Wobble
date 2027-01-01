@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using FontStashSharp.Interfaces;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using Wobble.Window;
 
 namespace Wobble.Graphics.Sprites.Text
 {
-    public class SpriteTextPlus : Sprite
+    public class SpriteTextPlus : Sprite, IFontStashRenderer
     {
         /// <summary>
         ///     The font to be used
@@ -351,23 +353,50 @@ namespace Wobble.Graphics.Sprites.Text
             var renderScale = _renderScale > 0 ? _renderScale : SpriteTextPlusLine.GetRenderScale();
             Font.FontSize = FontSize * renderScale;
 
-            var x = ScreenRectangle.X;
-            var y = ScreenRectangle.Y + _verticalDrawOffset * AbsoluteScale.Y;
+            var bounds = RelativeRectangle;
+            if (bounds.Width <= 0 || bounds.Height <= 0)
+                return;
 
-            if (Rotation == 0)
+            ref readonly var quad = ref ScreenQuad;
+            _glyphX = (quad.TopRight - quad.TopLeft) / bounds.Width;
+            _glyphY = (quad.BottomLeft - quad.TopLeft) / bounds.Height;
+            if (quad.IsAxisAligned && _glyphX.X >= 0 && _glyphY.Y >= 0)
             {
-                var scaleX = WindowManager.ScreenScale.X;
-                var scaleY = WindowManager.ScreenScale.Y;
-
-                if (scaleX > 0 && scaleY > 0)
+                // Keep the normal FontStashSharp path for horizontal text, including baseline snapping.
+                var scale = new Vector2(_glyphX.X, _glyphY.Y);
+                var position = quad.TopLeft + new Vector2(0, _verticalDrawOffset * scale.Y);
+                var screenScale = WindowManager.ScreenScale;
+                if (screenScale.X > 0 && screenScale.Y > 0)
                 {
-                    x = (int) (x * scaleX) / scaleX;
-                    y = (int) (y * scaleY) / scaleY;
+                    position.X = (int)(position.X * screenScale.X) / screenScale.X;
+                    position.Y = (int)(position.Y * screenScale.Y) / screenScale.Y;
                 }
+
+                Font.Store.DrawText(GameBase.Game.SpriteBatch, Text, position, _tint * Alpha,
+                    scale: scale / renderScale);
+                return;
             }
 
-            Font.Store.DrawText(GameBase.Game.SpriteBatch, Text, new Vector2(x, y), _tint * Alpha,
-                scale: AbsoluteScale / renderScale);
+            // Lay out glyphs in local coordinates. The renderer applies the same affine
+            // basis as the cached text quad without starting a new batch per label.
+            Font.Store.DrawText(this, Text, new Vector2(0, _verticalDrawOffset), _tint * Alpha,
+                scale: Vector2.One / renderScale);
+        }
+
+        private Vector2 _glyphX;
+        private Vector2 _glyphY;
+
+        GraphicsDevice IFontStashRenderer.GraphicsDevice => GameBase.Game.GraphicsDevice;
+
+        void IFontStashRenderer.Draw(Texture2D texture, Vector2 pos, Rectangle? src, Color color,
+            float rotation, Vector2 scale, float depth)
+        {
+            // DrawText above always uses zero local rotation.
+            var tl = ScreenQuad.TopLeft + pos.X * _glyphX + pos.Y * _glyphY;
+            var x = (src?.Width ?? texture.Width) * scale.X * _glyphX;
+            var y = (src?.Height ?? texture.Height) * scale.Y * _glyphY;
+            GameBase.Game.SpriteBatch.DrawQuad(texture, tl, tl + x, tl + y, tl + x + y,
+                src, color, SpriteEffects.None, depth);
         }
 
         public override void Destroy()
