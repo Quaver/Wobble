@@ -111,7 +111,7 @@ namespace Wobble.Tests.Screens.Tests.EasingAnimations
             {
                 GameBase.Game.SpriteBatch.End();
             }
-            catch (Exception e)
+            catch (Exception)
             {
                 // ignored
             }

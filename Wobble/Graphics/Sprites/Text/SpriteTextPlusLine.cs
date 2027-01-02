@@ -25,7 +25,7 @@ namespace Wobble.Graphics.Sprites.Text
         ///     Current WindowManager scale.
         /// </summary>
         private float _scale;
-        private float Scale
+        private float RenderScale
         {
             get => _scale;
             set
@@ -164,12 +164,12 @@ namespace Wobble.Graphics.Sprites.Text
 
         /// <inheritdoc />
         /// <summary>
-        ///     Update the Scale and schedules the component to be rendered into a texture if necessary.
+        ///     Update the RenderScale and schedules the component to be rendered into a texture if necessary.
         /// </summary>
         /// <param name="gameTime"></param>
         public override void Update(GameTime gameTime)
         {
-            Scale = GetRenderScale();
+            RenderScale = GetRenderScale();
 
             if (_dirty)
             {

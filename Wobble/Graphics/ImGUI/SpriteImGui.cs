@@ -114,7 +114,7 @@ namespace Wobble.Graphics.ImGUI
                 global::Wobble.Graphics.UI.Debugging.PerformanceStats.RecordImGuiDrawData(Renderer.LastVertexCount, Renderer.LastIndexCount);
 #endif
             }
-            catch (Exception e)
+            catch (Exception)
             {
                 // ignored
             }

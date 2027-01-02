@@ -28,8 +28,6 @@ namespace Wobble.Platform.Windows
 
         private static int Hook { get; set; }
 
-        private static KBDLLHOOKSTRUCT Lparam;
-
         private static LowLevelKeyboardProcDelegate lowLevelKeyboardProcDelegate;
 
         /// <summary>
